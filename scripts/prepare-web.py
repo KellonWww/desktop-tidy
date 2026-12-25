@@ -43,7 +43,7 @@ def download(url, target):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'web-ui')
+    parser.add_argument('--output', type=Path, default=ROOT / 'build' / 'release')
     args = parser.parse_args()
     package = CACHE / ('webview2-' + VERSION + '.nupkg')
     download('https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/' + VERSION + '/microsoft.web.webview2.' + VERSION + '.nupkg', package)

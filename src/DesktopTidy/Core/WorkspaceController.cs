@@ -75,6 +75,7 @@ namespace DesktopTidy.Core
         private Form categoryEditor;
         private bool refreshing;
         internal Action RefreshRequested;
+        internal Action RestartRequested;
         internal bool IsRefreshing { get { return refreshing; } }
         internal string OrderDescription { get { return layout.OrderMode == CategoryOrderMode.CountDescending ? "数量降序（一次）" : layout.OrderMode == CategoryOrderMode.CountAscending ? "数量升序（一次）" : "自定义排列"; } }
         internal string LastRefreshDescription { get { return layout.LastRefreshUtcTicks == 0 ? "尚未刷新" : "更新 " + new DateTime(layout.LastRefreshUtcTicks, DateTimeKind.Utc).ToLocalTime().ToString("MM-dd HH:mm:ss"); } }
@@ -157,18 +158,16 @@ namespace DesktopTidy.Core
         private bool EnsureFirstRunGuide()
         {
             if (!NeedsFirstRunGuide) return true;
-            using (var dialog = new WorkspaceDialog { Text = "第一次使用桌面整理", Font = font, Icon = AppBrand.Icon,
-                ClientSize = new Size(480, 240), FormBorderStyle = FormBorderStyle.FixedDialog,
-                MaximizeBox = false, MinimizeBox = false, StartPosition = FormStartPosition.CenterScreen,
-                AutoScaleDimensions = new SizeF(96F, 96F), AutoScaleMode = AutoScaleMode.Dpi })
+            using (var dialog = new WorkspaceDialog { Text = "第一次使用桌面整理", AccessibleName = "第一次使用桌面整理", Font = font, ClientSize = new Size(490, 290) })
             {
-                var explanation = new Label { Left = 20, Top = 18, Width = 440, Height = 84,
-                    Text = "分类与拖动只改变显示；图标右键可操作真实文件。\n双击打开，右键可重命名、删除或修改快捷方式属性。\n可从托盘显示/隐藏工作区；隐藏或退出会恢复原生图标的原状态。" };
-                var hide = new CheckBox { Left = 20, Top = 108, Width = 440, Height = 48, Checked = false,
-                    Text = "工作区显示成功后隐藏原生桌面图标（默认保留）", AccessibleName = "是否隐藏原生桌面图标，默认不隐藏" };
-                var enter = new RoundedButton { Height = 32, Text = "进入工作区", Left = 230, Top = 184, Width = 110, DialogResult = DialogResult.OK };
-                var cancel = new RoundedButton { Height = 32, Secondary = true, Text = "暂不进入", Left = 350, Top = 184, Width = 110, DialogResult = DialogResult.Cancel };
-                dialog.Controls.AddRange(new Control[] { explanation, hide, enter, cancel }); dialog.AcceptButton = enter; dialog.CancelButton = cancel;
+                dialog.AddHeading("第一次使用桌面整理", "分类与拖动只改变显示，原文件始终留在桌面。");
+                var explanation = new Label { Left = 24, Top = 100, Width = 442, Height = 64, Tag = "muted",
+                    Text = "双击打开文件；右键继续使用系统菜单（支持重命名、删除及快捷方式属性）。\n收起或退出程序时，会自动恢复原生桌面图标原来的显示状态。" };
+                var hide = new WorkspaceToggle { Left = 22, Top = 172, Width = 444, Height = 36, Checked = false, TabIndex = 0,
+                    Text = "工作区显示成功后隐藏原生桌面图标（默认不隐藏）", AccessibleName = "是否隐藏原生桌面图标，默认不隐藏" };
+                var cancel = new RoundedButton { Height = 36, Secondary = true, Text = "暂不进入", Left = 250, Top = 240, Width = 100, TabIndex = 1, DialogResult = DialogResult.Cancel };
+                var enter = new RoundedButton { Height = 36, Text = "进入工作区", Left = 362, Top = 240, Width = 104, TabIndex = 2, DialogResult = DialogResult.OK };
+                dialog.Controls.AddRange(new Control[] { explanation, hide, cancel, enter }); dialog.AcceptButton = enter; dialog.CancelButton = cancel;
                 dialog.ApplyTheme();
                 if (dialog.ShowDialog() != DialogResult.OK) return false;
                 return CompleteFirstRunChoice(hide.Checked);
@@ -230,13 +229,15 @@ namespace DesktopTidy.Core
             nextSortDescending = true; ReflowGroups(false, true); if (container != null) container.SyncCommands();
         }
         internal Action IconReady;
+        internal Action ThemeChanged;
         internal void InvalidateIcons() { if (container != null) container.RefreshWebIcons(); if (searchBox != null && !searchBox.IsDisposed) searchBox.Invalidate(); foreach (var box in boxes) if (!box.IsDisposed) box.Invalidate(); }
         internal void RefreshTheme() { if (searchBox != null && !searchBox.IsDisposed) searchBox.RefreshTheme(); if (container != null) container.RefreshTheme(); foreach (var box in boxes) if (!box.IsDisposed) box.RefreshTheme(); }
         internal void SetThemeOverride(bool? dark)
         {
             if (SystemInformation.HighContrast) { Notify("系统高对比度已启用，当前由 Windows 接管颜色设置。"); return; }
-            if (!Theme.SetOverride(dark)) { Notify("主题设置保存失败，请检查当前 Windows 用户的注册表权限。"); return; }
+            if (!Theme.SetOverride(dark)) { Notify("主题设置保存失败，请检查当前 Windows 用户注册表权限。"); return; }
             RefreshTheme();
+            if (ThemeChanged != null) ThemeChanged();
             Notify(dark.HasValue ? dark.Value ? "已切换深色主题。" : "已切换浅色主题。" : "主题已改为跟随 Windows 应用模式。");
         }
         private void RefreshItems()
@@ -877,6 +878,151 @@ namespace DesktopTidy.Core
             if (!Save()) layout.OpacityPercent = previous;
             if (container != null) container.Sync();
             if (layout.OpacityPercent == value) Notify("工作区不透明度已设为" + value + "%；可撤销。");
+        }
+        internal void OpenDataDirectory()
+        {
+            try
+            {
+                Directory.CreateDirectory(Diagnostics.DataDirectory);
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Diagnostics.DataDirectory) { UseShellExecute = true });
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException || error is System.ComponentModel.Win32Exception)) throw;
+                WorkspaceDialog.Notice(null, "无法打开目录", "无法打开数据目录：" + error.Message, font);
+            }
+        }
+        internal void ChangeDataDirectory(bool resetToDefault)
+        {
+            if (disposed) return;
+            string current = Diagnostics.DataDirectory;
+            string target;
+            if (resetToDefault)
+            {
+                if (!Diagnostics.IsCustomDataDirectory) { Notify("当前已经在使用默认数据目录。"); return; }
+                target = Diagnostics.NormalizeDataPath(Diagnostics.DefaultDataDirectory);
+            }
+            else
+            {
+                using (var picker = new FolderBrowserDialog { Description = "选择便签和分类数据的保存位置（避免选桌面或程序安装目录）", SelectedPath = current, ShowNewFolderButton = true })
+                {
+                    if (picker.ShowDialog() != DialogResult.OK) return;
+                    target = Diagnostics.NormalizeDataPath(picker.SelectedPath);
+                }
+            }
+            string validation = ValidateDataTarget(current, target);
+            if (validation != null) { WorkspaceDialog.Notice(null, "无法使用该目录", validation, font); return; }
+            CloseNoteWindows(delegate(bool closed)
+            {
+                if (!closed || disposed) return;
+                CompleteDataDirectorySwitch(current, target, resetToDefault);
+            });
+        }
+        private static bool SameOrNested(string first, string second)
+        {
+            string a = first.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            string b = second.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return a.StartsWith(b, StringComparison.OrdinalIgnoreCase) || b.StartsWith(a, StringComparison.OrdinalIgnoreCase);
+        }
+        private static string ValidateDataTarget(string current, string target)
+        {
+            if (string.IsNullOrEmpty(target)) return "请选择本地磁盘上的有效文件夹（暂不支持网络共享路径）。";
+            if (string.Equals(target, current, StringComparison.OrdinalIgnoreCase)) return "所选目录就是当前正在使用的数据位置。";
+            if (string.Equals(target, Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase)) return "请新建或选择一个子文件夹，不要直接选择磁盘根目录。";
+            if (SameOrNested(target, current)) return "新目录不能与当前数据目录互相包含，请另选一个独立文件夹。";
+            string desktop = Diagnostics.NormalizeDataPath(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory));
+            string commonDesktop = Diagnostics.NormalizeDataPath(Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory));
+            string appDir = Diagnostics.NormalizeDataPath(AppDomain.CurrentDomain.BaseDirectory);
+            if ((desktop != null && SameOrNested(target, desktop)) || (commonDesktop != null && SameOrNested(target, commonDesktop)))
+                return "不能将数据目录放在桌面文件夹内，避免桌面出现大量数据文件。";
+            if (appDir != null && SameOrNested(target, appDir))
+                return "不能将数据目录放在程序安装或编译目录内，请另选个人数据目录。";
+            try
+            {
+                Directory.CreateDirectory(target);
+                string probe = Path.Combine(target, ".write-test-" + Guid.NewGuid().ToString("N") + ".tmp");
+                using (var stream = new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None)) stream.WriteByte(0);
+                File.Delete(probe);
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException || error is ArgumentException || error is NotSupportedException)) throw;
+                return "所选目录无法写入：" + error.Message;
+            }
+            return null;
+        }
+        private void CompleteDataDirectorySwitch(string current, string target, bool resetToDefault)
+        {
+            bool targetHasData = File.Exists(Path.Combine(target, "notes.json")) || File.Exists(Path.Combine(target, "Workspace", "layout.json"));
+            bool copyCurrent;
+            if (targetHasData)
+            {
+                DialogResult choice = WorkspaceDialog.Choose(null, "目标目录已有数据",
+                    "目标文件夹中已有便签或分类配置：\n" + target + "\n\n直接读取那里的已有数据，还是用当前数据覆盖它？",
+                    "读取已有数据", "覆盖为当前数据", "取消", font);
+                if (choice == DialogResult.Cancel) return;
+                copyCurrent = choice == DialogResult.No;
+            }
+            else
+            {
+                string prompt = "将把当前便签、草稿、历史记录和分类布局复制到：\n" + target + "\n\n切换后会自动重启应用生效，原目录文件保留作备份。";
+                if (!WorkspaceDialog.Confirm(null, resetToDefault ? "恢复默认保存位置" : "更改数据保存位置", prompt, "确认并重启", font)) return;
+                copyCurrent = true;
+            }
+            try
+            {
+                if (copyCurrent)
+                {
+                    if (container != null && showing) container.PersistBounds();
+                    foreach (var box in boxes) box.CaptureState();
+                    Save();
+                    CopyDataBundle(current, target);
+                }
+                else EnsureEmptyDraftMirrors(target);
+                if (!Diagnostics.SaveDataDirectory(resetToDefault ? null : target))
+                    throw new IOException("个人设置注册表写入失败。");
+            }
+            catch (Exception error)
+            {
+                if (!(error is IOException || error is UnauthorizedAccessException || error is System.Security.SecurityException)) throw;
+                WorkspaceDialog.Notice(null, "迁移未完成", "切换数据目录失败，原位置保持不变：\n" + error.Message, font);
+                return;
+            }
+            if (RestartRequested != null) RestartRequested();
+            else WorkspaceDialog.Notice(null, "设置已保存", "新数据保存位置将在下次重启桌面整理后生效。", font);
+        }
+        private static void CopyIfPresent(string source, string target)
+        {
+            if (!File.Exists(source)) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(target));
+            File.Copy(source, target, true);
+        }
+        private static void CopyDirectoryFiles(string sourceDir, string targetDir, string pattern)
+        {
+            if (!Directory.Exists(sourceDir)) return;
+            Directory.CreateDirectory(targetDir);
+            foreach (string file in Directory.GetFiles(sourceDir, pattern))
+                File.Copy(file, Path.Combine(targetDir, Path.GetFileName(file)), true);
+        }
+        private static void CopyDataBundle(string current, string target)
+        {
+            NotesStore.CopyNotesData(current, target);
+            CopyIfPresent(Path.Combine(current, "drafts-workspace.json"), Path.Combine(target, "drafts-workspace.json"));
+            CopyIfPresent(Path.Combine(current, "drafts-edge.json"), Path.Combine(target, "drafts-edge.json"));
+            CopyDirectoryFiles(current, target, "drafts-note-*.json");
+            string srcWork = Path.Combine(current, "Workspace"), dstWork = Path.Combine(target, "Workspace");
+            CopyIfPresent(Path.Combine(srcWork, "layout.json"), Path.Combine(dstWork, "layout.json"));
+            CopyIfPresent(Path.Combine(srcWork, "undo.json"), Path.Combine(dstWork, "undo.json"));
+            CopyIfPresent(Path.Combine(srcWork, "desktop-snapshot.json"), Path.Combine(dstWork, "desktop-snapshot.json"));
+            CopyDirectoryFiles(Path.Combine(srcWork, "NoteWindows"), Path.Combine(dstWork, "NoteWindows"), "*.json");
+        }
+        private static void EnsureEmptyDraftMirrors(string target)
+        {
+            foreach (string file in new[] { "drafts-workspace.json", "drafts-edge.json" })
+            {
+                string path = Path.Combine(target, file);
+                if (!File.Exists(path)) AtomicFile.Write(path, "{}");
+            }
         }
         internal void SetStartupHiding(bool value)
         {

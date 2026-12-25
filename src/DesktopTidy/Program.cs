@@ -11,6 +11,7 @@ namespace DesktopTidy
 {
     internal static class Program
     {
+        internal static bool RestartRequested;
         [STAThread]
         private static int Main(string[] args)
         {
@@ -36,10 +37,10 @@ namespace DesktopTidy
                     else if (arg == "--diagnostic-control") diagnostic = true;
                     else throw new ArgumentException("参数只支持 --tray、--diagnostic-control 或 --probe-shell <新报告路径>。");
                 }
-                bool created;
+                bool created, restart = false;
                 using (var mutex = new Mutex(true, "Local\\DesktopTidy.Prototype.C6E185EF", out created))
                 {
-                    if (!created) return 3;
+                    if (!created && !mutex.WaitOne(1500, false)) return 3;
                     try
                     {
                         if (new RecoveryStore(Diagnostics.DataDirectory).RecoverInterrupted())
@@ -47,9 +48,11 @@ namespace DesktopTidy
                         Application.EnableVisualStyles();
                         Application.SetCompatibleTextRenderingDefault(false);
                         using (var context = new TrayApplicationContext(tray, diagnostic)) Application.Run(context);
+                        restart = RestartRequested;
                     }
                     finally { mutex.ReleaseMutex(); }
                 }
+                if (restart) Process.Start(new ProcessStartInfo(Application.ExecutablePath) { UseShellExecute = true });
                 return 0;
             }
             catch (Exception ex) { Report(ex); return 1; }

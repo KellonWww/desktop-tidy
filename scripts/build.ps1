@@ -3,7 +3,22 @@
 param([string]$BuildDir = 'build\release')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+$buildRoot = Join-Path $root 'build'
+$releaseDir = [IO.Path]::GetFullPath((Join-Path $buildRoot 'release'))
 $build = if ([IO.Path]::IsPathRooted($BuildDir)) { [IO.Path]::GetFullPath($BuildDir) } else { [IO.Path]::GetFullPath((Join-Path $root $BuildDir)) }
+if (($build -eq $buildRoot -or $build.StartsWith($buildRoot + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) -and $build -ne $releaseDir) {
+    throw "Refusing to create extra build copies under build\: $build. Use the single build\release directory."
+}
+# Keep build\ limited to the single release build and pinned dependency caches.
+if (Test-Path -LiteralPath $buildRoot) {
+    $allowed = @('release', 'web-deps', 'installer-deps')
+    Get-ChildItem -LiteralPath $buildRoot | Where-Object { $allowed -notcontains $_.Name } | Remove-Item -Recurse -Force
+}
+foreach ($process in @(Get-Process DesktopTidy -ErrorAction SilentlyContinue)) {
+    if ($process.Path -and [IO.Path]::GetFullPath($process.Path) -eq (Join-Path $build 'DesktopTidy.exe')) {
+        throw 'Exit DesktopTidy from its tray menu before rebuilding.'
+    }
+}
 Push-Location $root
 try {
     & python (Join-Path $PSScriptRoot 'prepare-web.py') --output $build

@@ -4,13 +4,82 @@ using System.IO;
 using System.Text;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Win32;
 
 namespace DesktopTidy.Core
 {
     internal static class Diagnostics
     {
+        private const string PreferencesKey = @"Software\DesktopTidy\Preferences";
         private static readonly object Sync = new object();
-        internal static string DataDirectory { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopTidy"); } }
+        private static string resolvedDataDirectory;
+        internal static string DefaultDataDirectory
+        {
+            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopTidy"); }
+        }
+        internal static string ConfiguredDataDirectory
+        {
+            get
+            {
+                try
+                {
+                    using (var key = Registry.CurrentUser.OpenSubKey(PreferencesKey))
+                        return NormalizeDataPath(key == null ? null : key.GetValue("DataDirectory") as string);
+                }
+                catch { return null; }
+            }
+        }
+        internal static string NormalizeDataPath(string raw)
+        {
+            if (string.IsNullOrWhiteSpace(raw)) return null;
+            try
+            {
+                string full = Path.GetFullPath(raw.Trim());
+                if (!Path.IsPathRooted(full) || full.StartsWith("\\", StringComparison.Ordinal)) return null;
+                string root = Path.GetPathRoot(full);
+                if (!string.Equals(full, root, StringComparison.OrdinalIgnoreCase))
+                    full = full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                return full;
+            }
+            catch { return null; }
+        }
+        internal static bool SaveDataDirectory(string path)
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.CreateSubKey(PreferencesKey))
+                {
+                    if (key == null) return false;
+                    if (string.IsNullOrEmpty(path)) key.DeleteValue("DataDirectory", false);
+                    else key.SetValue("DataDirectory", path, RegistryValueKind.String);
+                }
+                return true;
+            }
+            catch { return false; }
+        }
+        internal static bool IsCustomDataDirectory
+        {
+            get { return !string.Equals(DataDirectory, Path.GetFullPath(DefaultDataDirectory), StringComparison.OrdinalIgnoreCase); }
+        }
+        // Lock the active root directory once per process so in-flight writes never split across locations.
+        internal static string DataDirectory
+        {
+            get
+            {
+                lock (Sync)
+                {
+                    if (resolvedDataDirectory != null) return resolvedDataDirectory;
+                    string configured = ConfiguredDataDirectory;
+                    if (configured != null)
+                    {
+                        try { Directory.CreateDirectory(configured); resolvedDataDirectory = configured; return resolvedDataDirectory; }
+                        catch { /* Fall back safely when a custom drive/folder is temporarily unavailable. */ }
+                    }
+                    resolvedDataDirectory = Path.GetFullPath(DefaultDataDirectory);
+                    return resolvedDataDirectory;
+                }
+            }
+        }
         internal static void Log(Exception error)
         {
             if (error == null) return;

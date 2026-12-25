@@ -18,18 +18,131 @@ namespace DesktopTidy.UI
         internal static ToolStripMenuItem CreateOpacityMenu(Func<int> current, Action<int> commit)
         {
             var menu = new ToolStripMenuItem("不透明度（25%～100%）");
-            var input = new NumericUpDown { Minimum = 25, Maximum = 100, Increment = 1, DecimalPlaces = 0,
-                Width = 150, AccessibleName = "工作区不透明度百分比，步进1%" };
-            var editor = new ToolStripControlHost(input);
+            var control = new OpacityControl { Size = new Size(192, 54), AccessibleName = "工作区不透明度百分比，步进1%" };
+            var editor = new ToolStripControlHost(control) { AutoSize = false, Size = new Size(192, 54) };
             menu.DropDownItems.Add(editor);
-            menu.DropDownItems.Add("应用不透明度", null, delegate { commit((int)input.Value); });
+            menu.DropDownItems.Add("应用不透明度", null, delegate { commit(control.Value); });
             menu.DropDownOpening += delegate
             {
-                Theme theme = Theme.Read();
-                input.BackColor = theme.Surface; input.ForeColor = theme.Text;
-                input.Font = menu.Font; input.Value = current();
+                control.SetTheme(Theme.Read());
+                control.Font = menu.Font;
+                control.Value = current();
             };
             return menu;
+        }
+        private sealed class OpacityControl : Control
+        {
+            private const int Min = 25, Max = 100;
+            private int value = 100;
+            private bool dragging;
+            private int hoverZone; // 0: none, 1: minus, 2: plus, 3: track
+            private Theme theme = Theme.Read();
+            internal int Value
+            {
+                get { return value; }
+                set
+                {
+                    int next = Math.Max(Min, Math.Min(Max, value));
+                    if (this.value == next) return;
+                    this.value = next;
+                    AccessibleDescription = next + "%";
+                    Invalidate();
+                }
+            }
+            internal OpacityControl()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+                Cursor = Cursors.Default;
+            }
+            internal void SetTheme(Theme next) { theme = next; BackColor = next.Surface; ForeColor = next.Text; Invalidate(); }
+            private Rectangle MinusBounds { get { return new Rectangle(10, 6, 24, 22); } }
+            private Rectangle PlusBounds { get { return new Rectangle(Width - 34, 6, 24, 22); } }
+            private Rectangle TrackBounds { get { return new Rectangle(14, 38, Math.Max(40, Width - 28), 4); } }
+            private int HitZone(Point point)
+            {
+                if (MinusBounds.Contains(point)) return 1;
+                if (PlusBounds.Contains(point)) return 2;
+                if (point.Y >= 28) return 3;
+                return 0;
+            }
+            private void UpdateFromTrack(int x)
+            {
+                Rectangle track = TrackBounds;
+                double ratio = Math.Max(0.0, Math.Min(1.0, (x - track.Left) / (double)track.Width));
+                Value = Min + (int)Math.Round(ratio * (Max - Min));
+            }
+            protected override void OnMouseDown(MouseEventArgs e)
+            {
+                base.OnMouseDown(e);
+                if (e.Button != MouseButtons.Left) return;
+                Focus();
+                int zone = HitZone(e.Location);
+                if (zone == 1) Value--;
+                else if (zone == 2) Value++;
+                else if (zone == 3) { dragging = true; Capture = true; UpdateFromTrack(e.X); }
+            }
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                if (dragging) { UpdateFromTrack(e.X); return; }
+                int zone = HitZone(e.Location);
+                if (zone != hoverZone) { hoverZone = zone; Cursor = zone == 0 ? Cursors.Default : Cursors.Hand; Invalidate(); }
+            }
+            protected override void OnMouseUp(MouseEventArgs e)
+            {
+                base.OnMouseUp(e);
+                if (dragging) { dragging = false; Capture = false; Invalidate(); }
+            }
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                if (!dragging && hoverZone != 0) { hoverZone = 0; Cursor = Cursors.Default; Invalidate(); }
+            }
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                base.OnMouseWheel(e);
+                if (e.Delta != 0) Value += e.Delta > 0 ? 1 : -1;
+            }
+            protected override bool IsInputKey(Keys keyData)
+            { return keyData == Keys.Left || keyData == Keys.Right || keyData == Keys.Up || keyData == Keys.Down || base.IsInputKey(keyData); }
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                base.OnKeyDown(e);
+                if (e.KeyCode == Keys.Left || e.KeyCode == Keys.Down) { Value--; e.Handled = true; }
+                else if (e.KeyCode == Keys.Right || e.KeyCode == Keys.Up) { Value++; e.Handled = true; }
+            }
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.Clear(theme.Surface);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                DrawStepButton(g, MinusBounds, false, hoverZone == 1);
+                DrawStepButton(g, PlusBounds, true, hoverZone == 2);
+                Rectangle textBounds = new Rectangle(MinusBounds.Right + 4, 6, Math.Max(1, PlusBounds.Left - MinusBounds.Right - 8), 22);
+                TextRenderer.DrawText(g, value + "%", Font, textBounds, theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                Rectangle track = TrackBounds;
+                SurfaceDrawing.Fill(g, track, 2, theme.Stroke);
+                double ratio = (value - Min) / (double)(Max - Min);
+                int thumbX = track.Left + (int)Math.Round(ratio * track.Width);
+                Rectangle filled = new Rectangle(track.Left, track.Top, Math.Max(4, thumbX - track.Left), track.Height);
+                SurfaceDrawing.Fill(g, filled, 2, theme.Accent);
+                int diameter = dragging || hoverZone == 3 ? 14 : 12;
+                Rectangle thumb = new Rectangle(thumbX - diameter / 2, track.Top + track.Height / 2 - diameter / 2, diameter, diameter);
+                using (var fill = new SolidBrush(theme.Accent))
+                using (var ring = new Pen(theme.Surface, 1.5F))
+                { g.FillEllipse(fill, thumb); g.DrawEllipse(ring, thumb); }
+            }
+            private void DrawStepButton(Graphics g, Rectangle bounds, bool plus, bool active)
+            {
+                SurfaceDrawing.Fill(g, bounds, 6, active ? theme.AccentSoft : theme.Header);
+                SurfaceDrawing.Outline(g, new Rectangle(bounds.X, bounds.Y, bounds.Width - 1, bounds.Height - 1), 6, active ? theme.AccentLine : theme.Stroke);
+                int cx = bounds.X + bounds.Width / 2, cy = bounds.Y + bounds.Height / 2;
+                using (var pen = new Pen(active ? theme.Accent : theme.Text, 1.5F))
+                {
+                    g.DrawLine(pen, cx - 4, cy, cx + 4, cy);
+                    if (plus) g.DrawLine(pen, cx, cy - 4, cx, cy + 4);
+                }
+            }
         }
         private static void ApplyRoundedCorners(object sender, EventArgs e)
         {
@@ -185,6 +298,8 @@ namespace DesktopTidy.UI
             {
                 var field = control as WorkspaceTextField;
                 if (field != null) { field.SetTheme(theme); continue; }
+                var toggle = control as WorkspaceToggle;
+                if (toggle != null) { toggle.SetTheme(theme); continue; }
                 control.BackColor = theme.Surface;
                 control.ForeColor = (control.Tag as string) == "muted" ? theme.Muted : theme.Text;
                 var button = control as RoundedButton;
@@ -193,6 +308,8 @@ namespace DesktopTidy.UI
             }
         }
         internal static bool Confirm(string title, string message, string action, Font font)
+        { return Confirm(null, title, message, action, font); }
+        internal static bool Confirm(IWin32Window owner, string title, string message, string action, Font font)
         {
             using (var dialog = new WorkspaceDialog { Text = title, AccessibleName = title, Font = font, ClientSize = new Size(460, 250) })
             using (var headingFont = new Font(font.FontFamily, 14F, FontStyle.Bold))
@@ -206,8 +323,83 @@ namespace DesktopTidy.UI
                 dialog.AcceptButton = cancel; dialog.CancelButton = cancel;
                 dialog.Shown += delegate { cancel.Focus(); };
                 dialog.ApplyTheme();
-                return dialog.ShowDialog() == DialogResult.OK;
+                return (owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner)) == DialogResult.OK;
             }
+        }
+        internal static void Notice(IWin32Window owner, string title, string message, Font font)
+        {
+            using (var dialog = new WorkspaceDialog { Text = title, AccessibleName = title, Font = font, ClientSize = new Size(460, 250) })
+            using (var headingFont = new Font(font.FontFamily, 14F, FontStyle.Bold))
+            {
+                var heading = new Label { Text = title, Font = headingFont, Left = 24, Top = 22, Width = 412, Height = 36 };
+                var body = new Label { Text = message, Tag = "muted", Left = 24, Top = 68, Width = 412, Height = 100 };
+                var ok = new RoundedButton { Text = "知道了", Left = 336, Top = 200, Width = 100, Height = 36, DialogResult = DialogResult.OK };
+                dialog.Controls.AddRange(new Control[] { heading, body, ok });
+                dialog.AcceptButton = ok; dialog.CancelButton = ok;
+                dialog.ApplyTheme();
+                if (owner == null) dialog.ShowDialog(); else dialog.ShowDialog(owner);
+            }
+        }
+        internal static DialogResult Choose(IWin32Window owner, string title, string message, string yesText, string noText, string cancelText, Font font)
+        {
+            using (var dialog = new WorkspaceDialog { Text = title, AccessibleName = title, Font = font, ClientSize = new Size(520, 260) })
+            using (var headingFont = new Font(font.FontFamily, 14F, FontStyle.Bold))
+            {
+                var heading = new Label { Text = title, Font = headingFont, Left = 24, Top = 22, Width = 472, Height = 36 };
+                var body = new Label { Text = message, Tag = "muted", Left = 24, Top = 68, Width = 472, Height = 110 };
+                int saveW = Math.Max(90, TextRenderer.MeasureText(yesText, font).Width + 28);
+                int discardW = Math.Max(90, TextRenderer.MeasureText(noText, font).Width + 28);
+                int cancelW = Math.Max(84, TextRenderer.MeasureText(cancelText, font).Width + 28);
+                int right = dialog.ClientSize.Width - 24;
+                var save = new RoundedButton { Text = yesText, Left = right - saveW, Top = 210, Width = saveW, Height = 36, DialogResult = DialogResult.Yes };
+                var discard = new RoundedButton { Text = noText, Secondary = true, Left = save.Left - 10 - discardW, Top = 210, Width = discardW, Height = 36, DialogResult = DialogResult.No };
+                var cancel = new RoundedButton { Text = cancelText, Secondary = true, Left = discard.Left - 10 - cancelW, Top = 210, Width = cancelW, Height = 36, DialogResult = DialogResult.Cancel };
+                dialog.Controls.AddRange(new Control[] { heading, body, cancel, discard, save });
+                dialog.AcceptButton = save; dialog.CancelButton = cancel;
+                dialog.ApplyTheme();
+                return owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+            }
+        }
+    }
+
+    internal sealed class WorkspaceToggle : Control
+    {
+        private bool isChecked;
+        private bool hovered;
+        private Theme theme = Theme.Read();
+        internal bool Checked
+        {
+            get { return isChecked; }
+            set { if (isChecked == value) return; isChecked = value; AccessibleDefaultActionDescription = value ? "已开启" : "未开启"; Invalidate(); }
+        }
+        internal WorkspaceToggle()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            Cursor = Cursors.Hand; Height = 34; AccessibleRole = AccessibleRole.CheckButton;
+        }
+        internal void SetTheme(Theme value) { theme = value; BackColor = theme.Surface; ForeColor = theme.Text; Invalidate(); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hovered = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hovered = false; Invalidate(); }
+        protected override void OnMouseDown(MouseEventArgs e) { base.OnMouseDown(e); if (e.Button == MouseButtons.Left) { Focus(); Checked = !Checked; } }
+        protected override bool IsInputKey(Keys keyData) { return keyData == Keys.Space || base.IsInputKey(keyData); }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (e.KeyCode == Keys.Space) { Checked = !Checked; e.Handled = true; } }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int trackW = 38, trackH = 22, knobSize = 14;
+            Rectangle track = new Rectangle(2, (Height - trackH) / 2, trackW, trackH);
+            Color fill = isChecked ? theme.Accent : theme.Header;
+            Color border = isChecked ? theme.Accent : hovered || Focused ? theme.AccentLine : theme.Stroke;
+            SurfaceDrawing.Fill(g, track, trackH / 2, fill);
+            SurfaceDrawing.Outline(g, track, trackH / 2, border);
+            int knobX = isChecked ? track.Right - knobSize - 4 : track.Left + 4;
+            Rectangle knob = new Rectangle(knobX, track.Top + (trackH - knobSize) / 2, knobSize, knobSize);
+            using (var brush = new SolidBrush(isChecked ? theme.AccentText : theme.Muted)) g.FillEllipse(brush, knob);
+            Rectangle textBounds = new Rectangle(track.Right + 10, 0, Math.Max(1, Width - track.Right - 10), Height);
+            TextRenderer.DrawText(g, Text, Font, textBounds, theme.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (Focused && ShowFocusCues) SurfaceDrawing.Outline(g, new Rectangle(0, 1, Width - 1, Height - 2), 6, theme.AccentLine);
         }
     }
 }

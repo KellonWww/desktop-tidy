@@ -11,8 +11,9 @@ namespace DesktopTidy.UI
     {
         private readonly WebWorkspace web;
         private readonly WorkspaceController owner;
+        private readonly Font bodyFont;
         private readonly Label notice;
-        private readonly Button close;
+        private readonly RoundedButton close;
         private const double MotionDurationMilliseconds = 180.0;
         private readonly NotesMotionClock frames;
         private bool animating;
@@ -28,6 +29,8 @@ namespace DesktopTidy.UI
         private Point inset;
         private bool initialized, collapsing, disposing;
         internal bool InteractionActive { get; set; }
+        internal bool SuppressDeactivate { get; set; }
+        internal bool SolidSurface { get; set; }
         internal bool ReduceMotion { get; set; }
         internal bool Failed { get; private set; }
         internal bool Ready { get { return web.Ready; } }
@@ -37,26 +40,29 @@ namespace DesktopTidy.UI
         internal NotesEdgeForm(WorkspaceController owner)
         {
             this.owner = owner;
+            bodyFont = new Font("Microsoft YaHei UI", 10.5F);
+            Font = bodyFont;
             SyncOpacity(owner.OpacityPercent);
             Text = "桌面整理 · 边缘便签"; AccessibleName = Text;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; TopMost = true;
             StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             Icon = AppBrand.Icon; MinimumSize = new Size(1, 1);
             ReduceMotion = !SystemInformation.IsMenuAnimationEnabled;
-            notice = new Label { Dock = DockStyle.Fill, Text = "正在打开便签…", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(30) };
-            close = new Button { Dock = DockStyle.Bottom, Height = 42, Text = "收起便签", FlatStyle = FlatStyle.Flat };
+            notice = new Label { Dock = DockStyle.Fill, Font = bodyFont, Tag = "muted", Text = "正在打开便签…", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(30) };
+            close = new RoundedButton { Tag = "toolbar", Secondary = true, Font = bodyFont, Text = "收起便签", Size = new Size(136, 38), Visible = false };
             close.Click += delegate { Collapse(); };
             Controls.Add(notice); Controls.Add(close);
+            Theme.Read().Apply(this);
             web = new WebWorkspace(owner, this) { Visible = false };
             Controls.Add(web);
             web.PrepareBrowserSurface();
             frames = new NotesMotionClock(this, MotionFrame);
         }
-        // Clicking another window dismisses reading, but never interrupts editing or saving.
+        // Clicking another window always dismisses the drawer, even while editing (drafts are already persisted).
         protected override void OnDeactivate(EventArgs e)
         {
             base.OnDeactivate(e);
-            if (Visible && !InteractionActive && !Dragging) Collapse();
+            if (Visible && !Dragging && !SuppressDeactivate) Collapse();
         }
         [DllImport("user32.dll")]
         private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
@@ -166,18 +172,30 @@ namespace DesktopTidy.UI
         {
             Failed = true; close.Visible = true;
             notice.Text = "边缘便签暂不可用，原便签数据未更改。\n请从托盘重新打开重试；桌面分类不受影响。\n\n" + message;
-            notice.Visible = true; notice.BringToFront();
+            notice.Visible = true; notice.BringToFront(); close.BringToFront(); LayoutFallback();
             Debug.WriteLine("Edge notes: " + message);
+        }
+        private void LayoutFallback()
+        {
+            close.Location = new Point(Math.Max(16, (ClientSize.Width - close.Width) / 2), Math.Max(16, ClientSize.Height - close.Height - 28));
         }
         internal void SyncOpacity(int percent)
         {
-            double opacity = percent / 100.0;
+            double opacity = SolidSurface ? 1.0 : percent / 100.0;
             if (!IsDisposed && Opacity != opacity) Opacity = opacity;
         }
-        internal void RefreshTheme() { if (!IsDisposed) { Theme.Read().Apply(this); if (Visible) web.Publish(); } }
+        internal void RefreshTheme() { if (!IsDisposed) { Theme.Read().Apply(this); Invalidate(); if (Visible) web.Publish(); } }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            base.OnPaint(e);
+            if (ClientSize.Width < 2 || ClientSize.Height < 2) return;
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            SurfaceDrawing.Outline(e.Graphics, new Rectangle(0, 0, ClientSize.Width - 1, ClientSize.Height - 1), 18, Theme.Read().Stroke);
+        }
         protected override void OnSizeChanged(EventArgs e)
         {
             base.OnSizeChanged(e);
+            LayoutFallback();
             if (ClientSize.Width < 1 || ClientSize.Height < 1) return;
             using (var path = SurfaceDrawing.Rounded(ClientRectangle, 18))
             {
@@ -191,7 +209,7 @@ namespace DesktopTidy.UI
         }
         protected override void Dispose(bool value)
         {
-            if (value) { disposing = true; frames.Dispose(); }
+            if (value) { disposing = true; frames.Dispose(); bodyFont.Dispose(); }
             base.Dispose(value);
         }
     }

@@ -9,7 +9,7 @@
   // Separate surface keys avoid one window overwriting another window's unsaved work.
   const storagePrefix = "desktop-tidy.notes." + (windowMode ? "note-" + noteWindowId : edgeMode ? "edge" : "workspace");
   let reading = "";
-  let editingRevision = "", deletingRevision = "", lastInteraction = null;
+  let editingRevision = "", deletingRevision = "", lastInteraction = null, lastModal = null;
   let notes = [], filter = "all", editing = "", deleting = "", pending = null, loadError = "";
   let query = "", showCompleted = false, editorBaseline = "", draftFault = false, quickFault = false;
   let drafts = readLocal("drafts", {}), quick = readLocal("quick", { text: "", todo: true });
@@ -20,10 +20,10 @@
       if (!raw) return fallback;
       const value = JSON.parse(raw);
       if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("草稿格式无效");
-      if (name === "quick" && (typeof value.text !== "string" || value.text.length > 2000 || typeof value.todo !== "boolean")) throw new Error("快速草稿无效");
+      if (name === "quick" && (typeof value.text !== "string" || value.text.length > 50000 || typeof value.todo !== "boolean")) throw new Error("快速草稿无效");
       if (name === "drafts" && Object.entries(value).some(([key, item]) =>
         (key !== "new" && !/^[a-f0-9]{32}$/i.test(key)) || !item || typeof item.title !== "string" || item.title.length > 80 ||
-        typeof item.text !== "string" || item.text.length > 2000 || typeof item.todo !== "boolean" || typeof item.revision !== "string")) throw new Error("编辑草稿无效");
+        typeof item.text !== "string" || item.text.length > 50000 || typeof item.todo !== "boolean" || typeof item.revision !== "string")) throw new Error("编辑草稿无效");
       return value;
     } catch (error) {
       console.warn("Notes draft read failed", error);
@@ -49,13 +49,18 @@
   }
   // Plain-text tokens only: never interpret a note as HTML or change its stored value.
   const syntaxTokens = /(`[^`\n]+`)|(https?:\/\/[^\s<>]+)|(\/\/[^\n]*|#[^\n]*)|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')|(\*\*[^*\n]+\*\*)|\b(TODO|FIXME|NOTE|WARNING|SELECT|FROM|WHERE|JOIN|LEFT|RIGHT|INNER|OUTER|ON|AND|OR|NOT|NULL|INSERT|INTO|VALUES|UPDATE|SET|DELETE|ORDER|BY|GROUP|LIMIT|AS|DISTINCT|CREATE|TABLE|public|private|protected|class|interface|static|final|void|return|if|else|for|while|try|catch|throw|throws|new|const|let|var|function|async|await|import|export|true|false|null|undefined|def|in|is|None|True|False)\b|\b(\d+(?:\.\d+)?)\b/g;
-  function highlight(target, text) {
+  function highlight(target, text, allowLinks = false) {
     const fragment = document.createDocumentFragment();
     let offset = 0;
     for (const match of text.matchAll(syntaxTokens)) {
       fragment.append(document.createTextNode(text.slice(offset, match.index)));
       const kind = match[1] ? "code" : match[2] ? "link" : match[3] ? "comment" : match[4] ? "string" : match[5] ? "emphasis" : match[6] ? "keyword" : "number";
-      fragment.append(node("span", "note-syntax-" + kind, match[0]));
+      const span = node("span", "note-syntax-" + kind, match[0]);
+      if (allowLinks && kind === "link") {
+        span.dataset.url = match[0];
+        span.title = "按住 Ctrl 点击在浏览器中打开";
+      }
+      fragment.append(span);
       offset = match.index + match[0].length;
     }
     fragment.append(document.createTextNode(text.slice(offset)));
@@ -170,7 +175,7 @@
     $("notes-nav").setAttribute("aria-pressed", String(show));
     $("all").classList.toggle("active", !show);
     $("view-name").textContent = show ? "便签" : "全部图标";
-    if (show) $("scroll").scrollTop = 0;
+    if (show) { $("scroll").scrollTop = 0; bridge?.postMessage({ command: "syncNotes" }); }
   }
   function refreshDrafts() {
     const count = Object.keys(drafts).length;
@@ -224,11 +229,12 @@
       card.hidden = filter === "all" && !query && !showCompleted && note.IsTodo && note.Completed;
       if (!card.hidden) displayed++;
       const header = node("div", "note-card-header");
-      // Plain notes need no type label; pinned and task states remain visible.
-      if (note.IsPinned || note.IsTodo) {
+      // Plain notes need no type label; pinned, task, and external file states remain visible.
+      if (note.IsPinned || note.IsTodo || note.IsExternal) {
         const labels = [];
         if (note.IsPinned) labels.push("置顶");
         if (note.IsTodo) labels.push(note.Completed ? "已完成" : "待办");
+        if (note.IsExternal) labels.push("外部文件");
         header.append(node("span", "note-kind", labels.join(" / ")));
       }
       if (note.IsTodo) {
@@ -259,7 +265,15 @@
       const pin = button(note.IsPinned ? "取消置顶" : "置顶", note.IsPinned ? "取消置顶便签" : "置顶便签", () => request("togglePin", { id: note.Id, revision: note.Updated }));
       iconButton(pin, "pin");
       pin.dataset.noteAction = "pin"; pin.setAttribute("aria-pressed", String(Boolean(note.IsPinned)));
-      const remove = button("删除", "删除便签", () => { deleting = note.Id; deletingRevision = note.Updated; $("note-delete-dialog").showModal(); syncInteraction(); });
+      const remove = button("删除", "删除便签", () => {
+        deleting = note.Id; deletingRevision = note.Updated;
+        $("note-delete-title").textContent = note.IsExternal ? "从便签移除这个外部文件？" : "删除这条便签？";
+        $("note-delete-dialog").querySelector(".dialog-caption").textContent = note.IsExternal
+          ? "仅从便签列表取消关联，磁盘上的原文件不会被删除。"
+          : "会同步删除对应的 .txt 文件（历史备份中仍可找回），请确认不再需要。";
+        $("note-delete-confirm").textContent = note.IsExternal ? "确认移除" : "确认删除";
+        $("note-delete-dialog").showModal(); syncInteraction();
+      });
       iconButton(remove, "trash");
       remove.dataset.noteAction = "delete";
       const secondary = node("div", "note-secondary-actions"); secondary.append(copy, pin, remove);
@@ -279,10 +293,13 @@
       if (!target) document.querySelector(`[data-note-filter="${filter}"]`).focus({ preventScroll: true });
     }
   }
-  // Reading must not pin the drawer open; editing and in-flight operations remain protected.
+  // Reading must not pin the drawer open during pointer hover-out; editing and in-flight operations remain hover-protected,
+  // while open dialogs keep the edge drawer solid so underlying windows do not bleed through.
   function syncInteraction() {
+    const modalOpen = Boolean($("note-editor").open || $("note-delete-dialog").open);
     const active = Boolean(pending || ($("note-editor").open && !$("note-editor").classList.contains("note-reading")) || $("note-delete-dialog").open || (document.activeElement?.closest("#quick-note-form") && $("quick-note").value.trim()));
     if (edgeMode && active !== lastInteraction) { lastInteraction = active; bridge?.postMessage({ command: "notesInteraction", value: String(active) }); }
+    if (edgeMode && modalOpen !== lastModal) { lastModal = modalOpen; bridge?.postMessage({ command: "notesModal", value: String(modalOpen) }); }
   }
   function setBusy() {
     syncInteraction();
@@ -304,7 +321,7 @@
   function refreshReader() {
     const note = notes.find((item) => item.Id === reading);
     $("note-reader-title").textContent = note?.Title || (note ? "便签全文" : "便签已删除");
-    highlight($("note-reader-body"), note?.Text || (note ? "这条便签只有标题。" : "这条便签已在另一处删除。"));
+    highlight($("note-reader-body"), note?.Text || (note ? "这条便签只有标题。" : "这条便签已在另一处删除。"), Boolean(note?.Text));
     $("note-reader-edit").disabled = !note || Boolean(pending) || Boolean(loadError);
   }
   // Reading and editing share one dialog, preserving its size and position on entry.
@@ -312,7 +329,7 @@
   function isEditorDirty() { return JSON.stringify(editorValue()) !== editorBaseline; }
   function refreshInlinePreview() {
     $("note-inline-title").textContent = $("note-title").value || "无标题便签";
-    highlight($("note-inline-body"), $("note-text").value || "点击这里写点内容…");
+    highlight($("note-inline-body"), $("note-text").value || "双击这里写点内容…", Boolean($("note-text").value));
   }
   function enterInlineEdit(field = "note-text", offset = null) {
     if (pending || loadError || (editing && !notes.some((note) => note.Id === editing))) return;
@@ -322,17 +339,25 @@
     if (offset !== null) input.setSelectionRange(offset, offset);
     syncEditorHighlight(); syncInteraction();
   }
-  // A drag selection remains selectable text; only an actual click switches to editing.
+  for (const id of ["note-inline-body", "note-reader-body"]) {
+    $(id).addEventListener("click", (event) => {
+      if (!event.ctrlKey || window.getSelection()?.toString()) return;
+      const link = event.target.closest(".note-syntax-link[data-url]");
+      if (!link) return;
+      event.preventDefault();
+      bridge?.postMessage({ command: "openUrl", url: link.dataset.url });
+    });
+  }
+  // Drag selection and single clicks stay in reading mode; double-clicking switches to editing at that position.
   for (const [id, field] of [["note-inline-title", "note-title"], ["note-inline-body", "note-text"]]) {
-    const target = $(id); let down = null;
-    target.addEventListener("pointerdown", (event) => { down = { x: event.clientX, y: event.clientY, scroll: target.scrollTop }; });
-    target.addEventListener("click", (event) => {
-      if (!down || Math.hypot(event.clientX - down.x, event.clientY - down.y) > 4 || down.scroll !== target.scrollTop || window.getSelection()?.toString()) return;
+    const target = $(id);
+    target.addEventListener("dblclick", (event) => {
       let offset = 0;
       const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY);
       if (caret && target.contains(caret.startContainer)) {
         const range = document.createRange(); range.selectNodeContents(target); range.setEnd(caret.startContainer, caret.startOffset); offset = range.toString().length;
       }
+      window.getSelection()?.removeAllRanges();
       enterInlineEdit(field, Math.min(offset, $(field).value.length));
     });
     target.addEventListener("keydown", (event) => { if (event.key === "Enter" || event.key === "F2") { event.preventDefault(); enterInlineEdit(field); } });
@@ -348,13 +373,15 @@
     if (draft) {
       editingRevision = draft.revision; $("note-title").value = draft.title; $("note-text").value = draft.text; $("note-todo").checked = draft.todo;
     }
-    $("note-length").textContent = `${$("note-text").value.length} / 2000`;
+    $("note-length").textContent = `${$("note-text").value.length} / 50000`;
     $("note-error").textContent = ""; $("note-draft-status").textContent = draft ? "已恢复本机草稿，尚未保存便签。" : "";
     $("note-conflict").hidden = true;
     const read = readingOnly && !draft;
     if (read) $("note-editor-title").textContent = "便签全文";
     $("note-editor").classList.toggle("note-reading", read); $("note-inline-preview").hidden = !read;
     $("note-detach").disabled = !editing;
+    $("note-reveal-file").hidden = !note?.FilePath;
+    $("note-reveal-file").title = note?.FilePath ? "在文件夹中定位：" + note.FilePath : "";
     refreshInlinePreview(); setBusy();
     $("note-editor").showModal(); keepNoteWindowVisible($("note-editor")); syncEditorHighlight(); syncInteraction(); (read ? $("note-inline-body") : $("note-text")).focus();
     if (draft && editing && (!note || note.Updated !== editingRevision)) showConflict();
@@ -415,6 +442,24 @@
     if (!text) { $("quick-draft-status").textContent = "先写下一点内容。"; $("quick-note").focus(); return; }
     request("saveNote", { id: "", revision: "", title: "", text, todo: String($("quick-todo").checked) }, "quick");
   });
+  $("quick-expand").addEventListener("click", () => {
+    if (pending || loadError || $("note-editor").open) return;
+    const text = $("quick-note").value, todo = $("quick-todo").checked;
+    if (text.trim() && drafts.new) {
+      $("quick-draft-status").textContent = "已有未保存的新建草稿，请先点击「继续编辑」处理后再展开。";
+      $("note-restore")?.focus();
+      return;
+    }
+    $("quick-note").value = ""; persistQuick();
+    openEditor(null);
+    if (text.trim()) {
+      $("note-text").value = text;
+      $("note-length").textContent = `${text.length} / 50000`;
+      $("note-todo").checked = todo;
+      syncEditorHighlight(); persistEditor();
+    }
+    $("note-text").focus();
+  });
   $("notes-search").addEventListener("input", () => { query = $("notes-search").value.trim().toLocaleLowerCase(); render(); });
   $("notes-completed").addEventListener("click", () => { showCompleted = !showCompleted; render(); });
   $("note-restore").addEventListener("click", () => {
@@ -430,12 +475,20 @@
   $("categories").addEventListener("click", () => showNotes(false), true);
   $("search").addEventListener("focus", () => showNotes(false));
   for (const id of ["new-note", "notes-empty-create"]) $(id).addEventListener("click", () => openEditor(null));
+  $("open-note-file").addEventListener("click", () => { if (!pending && !loadError) bridge?.postMessage({ command: "openNoteFile" }); });
+  $("note-reveal-file").addEventListener("click", () => { if (editing) bridge?.postMessage({ command: "revealNoteFile", id: editing }); });
   for (const id of ["note-close", "note-cancel"]) $(id).addEventListener("click", closeEditor);
   $("note-discard").addEventListener("click", () => {
     if (windowMode) { requestWindowClose(); return; }
     if (clearEditorDraft()) $("note-editor").close();
   });
   $("note-copy-draft").addEventListener("click", () => request("copyDraft", { text: [$("note-title").value, $("note-text").value].filter(Boolean).join("\n\n") }));
+  $("note-dialog-copy").addEventListener("click", () => {
+    const text = $("note-text").value.trim() ? $("note-text").value : $("note-title").value;
+    if (!text.trim()) { $("note-draft-status").textContent = "没有可复制的内容。"; return; }
+    if (editing && !isEditorDirty()) request("copyNote", { id: editing });
+    else request("copyDraft", { text });
+  });
   $("note-save-copy").addEventListener("click", () => submitEditor(true));
   $("note-reader-close").addEventListener("click", () => $("note-reader").close());
   $("note-start-edit").addEventListener("click", () => enterInlineEdit());
@@ -459,7 +512,7 @@
   $("note-text").addEventListener("input", syncEditorHighlight);
   $("note-text").addEventListener("scroll", syncEditorHighlight);
   new ResizeObserver(syncEditorHighlight).observe($("note-text"));
-  for (const id of ["note-title", "note-text", "note-todo"]) $(id).addEventListener("input", () => { $("note-length").textContent = `${$("note-text").value.length} / 2000`; persistEditor(); });
+  for (const id of ["note-title", "note-text", "note-todo"]) $(id).addEventListener("input", () => { $("note-length").textContent = `${$("note-text").value.length} / 50000`; persistEditor(); });
   $("note-form").addEventListener("submit", (event) => { event.preventDefault(); if (!$("note-editor").classList.contains("note-reading")) submitEditor(); });
   $("note-form").addEventListener("keydown", (event) => {
     if (event.ctrlKey && !event.altKey && (event.key.toLowerCase() === "s" || event.key === "Enter")) {
@@ -524,7 +577,7 @@
           if (latest && !isEditorDirty()) {
             $("note-title").value = latest.Title; $("note-text").value = latest.Text; $("note-todo").checked = latest.IsTodo;
             editingRevision = latest.Updated; editorBaseline = JSON.stringify(editorValue());
-            $("note-length").textContent = `${latest.Text.length} / 2000`; refreshInlinePreview(); syncEditorHighlight();
+            $("note-length").textContent = `${latest.Text.length} / 50000`; refreshInlinePreview(); syncEditorHighlight();
             $("note-conflict").hidden = true;
           } else if (!latest && !isEditorDirty() && $("note-editor").classList.contains("note-reading")) {
             // A deleted clean reader must not offer editing of a stale note. Dirty drafts remain recoverable.
@@ -537,10 +590,20 @@
       }
       if (document.body.classList.contains("show-notes")) $("view-name").textContent = "便签";
     }
+    if (data?.type === "noteFileError") { $("notes-status").textContent = data.error || "无法打开该文件。"; return; }
+    if (data?.type === "noteFileOpened") {
+      notes = data.notes || notes; render();
+      const target = notes.find((item) => item.Id === data.id);
+      if (target) { if ($("note-editor").open) $("note-editor").close(); openReader(target); }
+      return;
+    }
     if (data?.type !== "notesResult" || data.request !== pending?.request) return;
     const operation = pending; pending = null; notes = data.notes || notes;
     const message = data.success ? ({ saveNote: "便签已保存", deleteNote: "便签已删除", toggleTodo: "待办状态已保存", togglePin: "置顶状态已保存", copyDraft: "草稿已复制到剪贴板", copyNote: "已复制到剪贴板" })[operation.command] : data.error || "操作未完成，请重试。";
     $("notes-status").textContent = message; $("note-error").textContent = data.success ? "" : message;
+    if (data.success && (operation.command === "copyDraft" || operation.command === "copyNote") && $("note-editor").open) {
+      $("note-draft-status").textContent = message;
+    }
     if (data.success && operation.command === "saveNote") {
       if (operation.source === "quick") { $("quick-note").value = ""; persistQuick(); }
       else {
@@ -551,7 +614,9 @@
           editingRevision = saved.Updated;
           // Preserve the caret and text exactly as typed; use the new revision as the baseline.
           editorBaseline = JSON.stringify(editorValue()); $("note-conflict").hidden = true;
-          $("note-detach").disabled = false; if (cleared) $("note-draft-status").textContent = "已保存";
+          $("note-detach").disabled = false; $("note-reveal-file").hidden = !saved.FilePath;
+          $("note-reveal-file").title = saved.FilePath ? "在文件夹中定位：" + saved.FilePath : "";
+          if (cleared) $("note-draft-status").textContent = "已保存";
         }
         if (windowMode && operation.saveAsCopy) {
           bridge?.postMessage({ command: "openNoteWindow", id: editing }); bridge?.postMessage({ command: "finishNoteWindowClose" });
@@ -591,6 +656,19 @@
       content.focus(); content.select();
     }
   });
+  // Reading mode dismisses only when both press and release happen on the outer backdrop with no selection.
+  let editorBackdropDown = false;
+  $("note-editor").addEventListener("pointerdown", (event) => {
+    const bounds = $("note-editor").getBoundingClientRect();
+    editorBackdropDown = event.target === $("note-editor") &&
+      (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom);
+  });
+  $("note-editor").addEventListener("click", (event) => {
+    const wasBackdrop = editorBackdropDown;
+    editorBackdropDown = false;
+    if (!wasBackdrop || pending || windowMode || !$("note-editor").classList.contains("note-reading") || window.getSelection()?.toString()) return;
+    closeEditor();
+  });
   // Modal backdrop events target the dialog itself; clicks inside its bounds stay interactive.
   $("note-reader").addEventListener("click", (event) => {
     if (event.target !== $("note-reader") || pending) return;
@@ -627,7 +705,7 @@
       if (event.button !== 0 || pending || document.querySelector("dialog[open]")) return;
       event.preventDefault(); document.activeElement?.blur(); bridge?.postMessage({ command: "move" });
     });
-    document.querySelector(".notes-toolbar").append($("new-note")); $("new-note").textContent = "＋ 新建";
+    document.querySelector(".notes-toolbar").append($("open-note-file"), $("new-note")); $("open-note-file").textContent = "打开"; $("new-note").textContent = "＋ 新建";
     const collapse = document.querySelector('[data-command="hide"]'); collapse.title = "收起便签"; collapse.setAttribute("aria-label", "收起便签");
     document.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && !event.defaultPrevented && !$("note-reader").open && !$("note-editor").open && !$("note-delete-dialog").open && !pending) { event.preventDefault(); bridge?.postMessage({ command: "hide" }); }

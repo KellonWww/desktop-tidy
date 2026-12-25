@@ -33,7 +33,7 @@ namespace DesktopTidy.Core
             if (value == null) throw new InvalidDataException("草稿为空");
             if (name == "quick")
             {
-                Text(value, "text", 2000); Boolean(value, "todo"); return;
+                Text(value, "text", NotesStore.MaxText); Boolean(value, "todo"); return;
             }
             if (name != "drafts" || value.Count > 201) throw new InvalidDataException("草稿数量或类型无效");
             foreach (var entry in value)
@@ -42,7 +42,7 @@ namespace DesktopTidy.Core
                 if (entry.Key != "new" && !Guid.TryParseExact(entry.Key, "N", out id)) throw new InvalidDataException("草稿标识无效");
                 var draft = entry.Value as Dictionary<string, object>;
                 if (draft == null) throw new InvalidDataException("编辑草稿无效");
-                Text(draft, "title", 80); Text(draft, "text", 2000); Text(draft, "revision", 128); Boolean(draft, "todo");
+                Text(draft, "title", 80); Text(draft, "text", NotesStore.MaxText); Text(draft, "revision", 128); Boolean(draft, "todo");
             }
         }
         private static void Text(Dictionary<string, object> data, string key, int limit)

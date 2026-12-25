@@ -13,7 +13,7 @@ spec.loader.exec_module(module)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/notes-dpi-fixed"))
+    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/release"))
     args = parser.parse_args()
     text = 'SELECT name FROM notes WHERE id = 42\nconst message = "hello"; // TODO keep\n`inline` **important** https://example.com\n<img src=x onerror=alert(1)>\n中文与空行\n\n尾行'
     with sync_playwright() as runtime:

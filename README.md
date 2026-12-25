@@ -7,7 +7,7 @@
 - **四边磁吸**：拖动便签顶部或收起后的磁贴，在上下左右自由换边。
 - **简约界面**：灰白 / 石墨双主题，跟随系统；低频设置按需展开。
 
-当前构建版本为 **1.0.3**，线上安装包以 Releases 实际发布为准。本版修复便签磁贴四边拖动，支持点击内容编辑、Ctrl+S 保存及可移动缩放的独立窗口，并移除拖动浮动提示；兼容已有便签数据。
+当前构建版本为 **1.1.0**，线上安装包以 Releases 实际发布为准。本版支持自定义数据目录、每条便签独立 `.txt` 存储及外部文本文件打开，补齐双击原地编辑与点击窗口外收起交互，并重构了主界面、托盘滑块与原生弹窗样式；兼容已有 `notes.json` 数据并自动迁移。
 
 ## 界面预览
 
@@ -46,7 +46,7 @@
 下载后在命令提示符校验，并与发布页提供的 SHA-256 比对（将文件名替换为实际下载名称）：
 
 ```bat
-certutil -hashfile DesktopTidy-1.0.3-win-x64.zip SHA256
+certutil -hashfile DesktopTidy-1.1.0-win-x64.zip SHA256
 ```
 
 ## 桌面整理
@@ -77,9 +77,9 @@ certutil -hashfile DesktopTidy-1.0.3-win-x64.zip SHA256
 |---|---|
 | 快速记录 | 在「记点什么…」输入，Enter 保存，Shift+Enter 换行；勾选「待办」记录任务 |
 | 新建 | 点击「＋ 新建」，填写标题或正文后保存；标题可留空 |
-| 阅读 | 列表显示两行摘要；点击正文或聚焦后按 Enter / 空格，进入大阅读区；Esc 返回 |
-| 编辑 | 点击全文弹窗的标题或正文即可原地编辑，拖选文字不切换；也保留「编辑」按钮 |
-| 保存 | 编辑时 Ctrl+S 保存并继续输入，Ctrl+Enter 同样可用；正式便签需主动保存 |
+| 阅读 | 列表显示两行摘要；点击正文或聚焦后按 Enter / 空格，进入大阅读区；点击外部空白关闭，Esc 返回 |
+| 编辑 | 双击全文弹窗的标题或正文进入原地编辑，拖选文字不切换；也保留「编辑」和「复制」按钮，可点击「打开」导入外部文本文件 |
+| 保存 | 编辑时 Ctrl+S 保存并继续输入，Ctrl+Enter 同样可用；正式便签需主动保存，写回对应 `.txt` 文件 |
 | 独立窗口 | 全文弹窗右上角「独立窗口」；原生标题栏拖动、缩放、最小化和最大化；同条便签不重复打开 |
 | 窗口置顶 / 收起 | 独立窗口可切换「窗口置顶」，「收起到边缘」返回边缘面板；靠边不会自动收起 |
 | 复制 | 卡片下方「复制」，不会进入编辑 |
@@ -97,7 +97,7 @@ certutil -hashfile DesktopTidy-1.0.3-win-x64.zip SHA256
 - **呼出 / 收起**：点击把手或悬停呼出，默认延迟 0.6 秒；移开约 0.6 秒自动收起，也可点击右上角「−」。
 - **偏好**：便签页「停靠」中设置开关、0.3 / 0.6 / 1 秒延迟、全部 / 主屏 / 指定屏幕，以及本次运行暂停。
 - **暂停与关闭**：暂停只禁用悬停，仍可点把手打开；关闭停靠功能隐藏把手，仍可从托盘「打开边缘便签」。
-- **交互保护**：编辑、删除确认、速记输入及保存期间不自动收起；只读时移开仍会收起；全屏应用前台时暂停自动呼出并隐藏把手。
+- **交互保护**：编辑、删除确认、速记输入及保存期间移开鼠标不会自动收起，但点击窗口外部仍会立即收起；只读时移开仍会收起；全屏应用前台时暂停自动呼出并隐藏把手。
 - **位置记忆**：重启恢复停靠边、屏幕与磁贴沿边位置；屏幕断开时回退至允许的可用屏幕，不挤占分类区。
 - **动画**：拖动、弹出、收起与吸附采用连续动画，仅运动期间启用高精度调度；关闭系统动画时直接切换。
 
@@ -111,13 +111,14 @@ certutil -hashfile DesktopTidy-1.0.3-win-x64.zip SHA256
 
 | 数据 | 本机位置 |
 |---|---|
-| 已保存便签 | `%LOCALAPPDATA%/DesktopTidy/notes.json`；上次备份 `notes.json.bak` |
-| 未保存草稿 | `%LOCALAPPDATA%/DesktopTidy/WebView2/`；抽屉使用其 `NotesEdge/` 子目录 |
-| 布局、撤销、图标位置快照 | `%LOCALAPPDATA%/DesktopTidy/Workspace/` |
-| 错误日志 | `%LOCALAPPDATA%/DesktopTidy/Prototype/error.log`，发生错误时生成 |
-| 主题与停靠偏好 | 当前用户注册表 `Software\DesktopTidy\Preferences` |
+| 数据目录（可在设置中修改） | 默认 `%LOCALAPPDATA%/DesktopTidy/`，修改后数据随迁移目录移动 |
+| 已保存便签 | `<数据目录>/notes/*.txt`（每条独立文本文件）及索引 `<数据目录>/notes.json`；备份 `notes.json.bak`；外部打开的文本文件保持原路径 |
+| 未保存草稿与浏览器缓存 | 固定在 `%LOCALAPPDATA%/DesktopTidy/WebView2/`；抽屉使用其 `NotesEdge/` 子目录 |
+| 布局、撤销、图标位置快照 | `<数据目录>/Workspace/` |
+| 错误日志 | `<数据目录>/Prototype/error.log`，发生错误时生成 |
+| 主题、停靠与数据目录偏好 | 当前用户注册表 `Software\DesktopTidy\Preferences` |
 
-便签最多 200 条，每条标题 80 字、正文 2000 字；读取异常时保留原文件并禁止覆盖，请先备份再排查。
+便签最多 200 条，每条标题 80 字、正文 50000 字；读取异常时保留原文件并禁止覆盖，请先备份再排查。
 草稿不在 `notes.json.bak` 中，清除 WebView2 用户配置会丢失草稿；备份失败时会提示并阻止直接关闭未保存的编辑器。
 
 **文件保护边界：**
@@ -160,13 +161,13 @@ python scripts/package-release.py
 ```
 
 - 本地统一入口：`build/release/DesktopTidy.exe`，构建不会自动启动或执行测试。
-- 打包默认输出 `dist/DesktopTidy-1.0.3-win-x64.zip` 和 `SHA256SUMS.txt`，已有同名包不会覆盖；可用 `--version` 指定包名版本。
+- 打包默认输出 `dist/DesktopTidy-1.1.0-win-x64.zip` 和 `SHA256SUMS.txt`，已有同名包不会覆盖；可用 `--version` 指定包名版本。
 - 用户包只包含主程序、离线网页、运行依赖、配置及说明，不包含诊断工具或个人数据。
 
 Windows 安装包（先安装官方 Inno Setup 6.3+，或用 `-IsccPath` 指定编译器）：
 
 ```powershell
-.\scripts\package-installer.ps1 -Version 1.0.3
+.\scripts\package-installer.ps1 -Version 1.1.0
 ```
 
 - 脚本重新编译当前应用，不编译或运行测试；与便携版共用正式目录 `build/release/`。
@@ -182,12 +183,10 @@ Windows 安装包（先安装官方 Inno Setup 6.3+，或用 `-IsccPath` 指定�
 | `docs/requirements/桌面整理工具/` | 技术方案与实现记录 |
 
 ### 验证
-本次便签交互通过严格编译、JavaScript 语法检查、5 套隔离浏览器回归及 30 项原生集成检查；另用实际鼠标 / 键盘验证点击正文编辑、Ctrl+S、窗口移动 / 最大化 / 还原、取消关闭和保存后关闭。未运行单元测试，未重新发布安装包。备份管理会先关闭独立便签窗口，防止恢复后被旧编辑内容覆盖；完整备份包含各窗口草稿，不含窗口位置文件。
-
-新增检查覆盖连续保存焦点、窄窗口按钮可达、删除与冲突保护、草稿文件短暂占用及窗口恢复。磁贴曾因移动时丢失按钮鼠标捕获而取消拖动，现改为跟踪实际按键状态；按下坐标使用事件位置，松手补算最后位移。已通过隔离宿主的实际鼠标左→上→右→下→左、沿边移动、拖动不误展开及单击展开验收；取消与持久化另经生产回调检查。此前版本的 86 项原生检查不是本次新增功能的验收结论。
+本版已通过前端外观/交互 5 套隔离浏览器回归（覆盖便签增删改查、待办筛选、独立窗口、边缘交互保护、草稿恢复与冲突保护、主题与外观布局；使用模拟桥接），打包时经严格编译（`/warn:4 /warnaserror+`）生成主程序、便携 ZIP 与安装程序；未运行单元测试。
 
 ```bash
-build/release/NotesWindowNativeChecks.exe
+.\scripts\build.ps1
 python tools/notes-window-ui-checks.py --build-dir build/release
 python tools/notes-ui-checks.py --build-dir build/release
 python tools/notes-edge-ui-checks.py --build-dir build/release
@@ -195,5 +194,4 @@ python tools/notes-product-checks.py --build-dir build/release
 python tools/notes-appearance-checks.py --build-dir build/release
 ```
 
-浏览器检查需要 Python Playwright 与 Chromium，使用模拟桥接；`--build-dir` 或 `BUILD_DIR` 可指定构建目录。原生检查需要 WebView2 Runtime；先将 `tools/NotesWindowNativeChecks.cs` 编译至同一构建目录，使用临时数据并短暂显示测试窗口。两者不修改真实便签或桌面分类。
-本地统一构建入口为 `build/release/`；`tools/NotesDockMousePreview.cs` 编译至同目录可复验，Alt+F4 关闭隔离背景窗口；不修改安装版或真实便签。真实剪贴板、多屏混合 DPI、Explorer 重启、全屏游戏和长期驻留仍需人工验证。
+浏览器检查需要 Python Playwright 与 Chromium，使用模拟桥接；`--build-dir` 或 `BUILD_DIR` 可指定构建目录，不修改真实便签或桌面分类。本地统一构建入口为 `build/release/`。真实剪贴板、自定义数据目录迁移、外部文本文件读写、多屏混合 DPI、Explorer 重启、全屏游戏与长期驻留仍需实机验证。

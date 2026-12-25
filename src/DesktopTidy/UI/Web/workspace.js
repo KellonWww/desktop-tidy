@@ -11,7 +11,7 @@
     selected = "",
     dragged = null,
     assignItem = null;
-  let searchPending = null;
+  let searchPending = null, lastFeedback = "", feedbackTimer = 0;
   const folderSvg =
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7Z"/></svg>';
   function element(tag, className, text) {
@@ -176,7 +176,7 @@
     const rowGap = Number.parseFloat(style.rowGap) || 12;
     return {
       columns: Math.max(1, columns.length),
-      column: columns[0] || 72,
+      column: columns[0] || 220,
       columnGap,
       row: Number.parseFloat(style.gridAutoRows) || 32,
       rowGap,
@@ -184,12 +184,12 @@
   }
   function applyCardSize(card, group, requestedWidth, requestedHeight) {
     const metrics = gridMetrics();
-    const width = Math.max(255, requestedWidth || group.width || 280);
+    const width = Math.max(220, requestedWidth || group.width || 220);
     const height = Math.max(220, requestedHeight || group.height || 260);
     const columnSpan = Math.min(
       metrics.columns,
       Math.max(
-        Math.min(3, metrics.columns),
+        1,
         Math.round((width + metrics.columnGap) / (metrics.column + metrics.columnGap)),
       ),
     );
@@ -445,11 +445,26 @@
     if (document.activeElement !== $("opacity"))
       $("opacity").value = state.opacity;
     $("opacity-value").textContent = `${$("opacity").value}%`;
+    if (state.dataDirectory !== undefined) {
+      $("data-dir-path").textContent = state.dataDirectory;
+      $("data-dir-path").title = state.dataDirectory;
+      $("reset-data-dir").disabled = !state.isCustomDataDirectory;
+    }
     $("desktop").textContent =
       state.desktopVisible === true ? "隐藏原生桌面图标" : "显示原生桌面图标";
-    const feedback = state.feedback === "本地工作区" ? "" : (state.feedback || "");
-    if ($("feedback").textContent !== feedback) {
-      $("feedback").textContent = feedback;
+    const feedback = state.feedback || "";
+    if (feedback !== lastFeedback) {
+      lastFeedback = feedback;
+      clearTimeout(feedbackTimer);
+      const routine = /^(?:本地工作区|工作区已就绪|桌面图标已暂时隐藏|双击打开)/.test(feedback) || feedback.includes("原文件不移动");
+      if (feedback && !routine) {
+        $("feedback").textContent = feedback;
+        $("feedback").classList.add("visible");
+        const timeout = /失败|错误|无法|不可用/.test(feedback) ? 5000 : 3000;
+        feedbackTimer = setTimeout(() => { $("feedback").classList.remove("visible"); }, timeout);
+      } else {
+        $("feedback").classList.remove("visible");
+      }
     }
     const scrollTop = $("scroll").scrollTop;
     const focused = document.activeElement;
@@ -587,6 +602,7 @@
   $("close-settings").addEventListener("click", () =>
     $("settings-dialog").close(),
   );
+  $("open-data-dir").addEventListener("click", () => send("openDataDir"));
   $("close-assign").addEventListener("click", () => {
     assignItem = null;
     $("assign-dialog").close();
@@ -631,7 +647,16 @@
       document
         .querySelectorAll("details[open]")
         .forEach((node) => node.removeAttribute("open"));
-      if ($("search").value) clearSearch();
+      if (document.body.classList.contains("show-notes")) {
+        if ($("notes-search").value) {
+          event.preventDefault();
+          $("notes-search").value = "";
+          $("notes-search").dispatchEvent(new Event("input", { bubbles: true }));
+          $("notes-search").focus();
+        }
+      } else if ($("search").value) {
+        clearSearch();
+      }
     }
   });
   document.addEventListener("click", (event) =>

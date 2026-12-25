@@ -199,6 +199,7 @@ namespace DesktopTidy.UI
         internal void PublishNotes(bool opened)
         {
             if (!Ready || IsDisposed || !surface.Visible || browser.CoreWebView2 == null) return;
+            if (opened) notes.SyncFromDisk();
             try
             {
                 browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(new {
@@ -228,7 +229,9 @@ namespace DesktopTidy.UI
                     hideOnStartup = owner.HideIconsOnStartup, dark = theme.Dark, followsSystemTheme = theme.FollowsSystem, highContrast = theme.HighContrast,
                     notes = notes.Notes, notesError = notes.LoadError, noteFontSize = owner.NoteFontSize, edgeNotesEnabled = owner.EdgeNotesEnabled, edgeNotesDelay = owner.EdgeNotesDelay,
                     edgeNotesDockSide = owner.EdgeNotesDockSide, edgeNotesDockStatus = owner.EdgeNotesDockStatus, edgeNotesScreen = owner.EdgeNotesScreen, edgeNotesPaused = owner.EdgeNotesPaused,
-                    notesScreens = Array.ConvertAll(Screen.AllScreens, screen => new { id = screen.DeviceName, name = screen.DeviceName + (screen.Primary ? "（主屏）" : "") }), updated = owner.LastRefreshDescription, feedback = feedback });
+                    notesScreens = Array.ConvertAll(Screen.AllScreens, screen => new { id = screen.DeviceName, name = screen.DeviceName + (screen.Primary ? "（主屏）" : "") }),
+                    dataDirectory = Diagnostics.DataDirectory, isCustomDataDirectory = Diagnostics.IsCustomDataDirectory,
+                    updated = owner.LastRefreshDescription, feedback = feedback });
                 if (payload == previous) return;
                 browser.CoreWebView2.PostWebMessageAsJson(payload); previous = payload;
             }
@@ -295,6 +298,17 @@ namespace DesktopTidy.UI
         private void Dispatch(string command, Dictionary<string, object> data)
         {
             if (command == "openNoteWindow") { owner.OpenNoteWindow(ReadText(data, "id")); return; }
+            if (command == "openUrl")
+            {
+                Uri uri;
+                if (Uri.TryCreate(ReadText(data, "url"), UriKind.Absolute, out uri) && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                {
+                    try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); }
+                    catch (System.ComponentModel.Win32Exception) { owner.Notify("无法打开该链接，请检查默认浏览器设置。"); }
+                    catch (InvalidOperationException) { owner.Notify("无法打开该链接。"); }
+                }
+                return;
+            }
             if (noteHost != null)
             {
                 if (command == "requestNoteWindowClose") { noteHost.ConfirmClose(ReadText(data, "dirty") == "true", ReadText(data, "dock") == "true"); return; }
@@ -336,7 +350,44 @@ namespace DesktopTidy.UI
                 browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type = "notesResult", request = ReadText(data, "request"), success = success, error = error, savedNoteId = savedId, notes = notes.Notes }));
                 return;
             }
+            if (command == "syncNotes") { notes.SyncFromDisk(); return; }
+            if (command == "revealNoteFile")
+            {
+                var target = notes.Find(ReadText(data, "id"));
+                if (target != null && !string.IsNullOrEmpty(target.FilePath) && File.Exists(target.FilePath))
+                {
+                    try { Process.Start("explorer.exe", "/select,\"" + Path.GetFullPath(target.FilePath) + "\""); }
+                    catch (Exception ex) { Debug.WriteLine(ex); }
+                }
+                else owner.Notify("未找到对应的文本文件。");
+                return;
+            }
             if (noteHost != null && command != "noteFontSize") return;
+            if (command == "openNoteFile")
+            {
+                if (edgeHost != null) edgeHost.SuppressDeactivate = true;
+                try
+                {
+                    using (var picker = new OpenFileDialog
+                    {
+                        Title = "打开文本文件作为便签",
+                        Filter = "常见文本文件 (*.txt;*.md;*.log;*.sql;*.json;*.csv;*.xml;*.yml;*.yaml;*.ini;*.conf)|*.txt;*.md;*.log;*.sql;*.json;*.csv;*.xml;*.yml;*.yaml;*.ini;*.conf|代码与网页 (*.js;*.ts;*.css;*.html;*.py;*.java;*.cs)|*.js;*.ts;*.css;*.html;*.py;*.java;*.cs|所有文件 (*.*)|*.*",
+                        Multiselect = false
+                    })
+                    {
+                        if (picker.ShowDialog() != DialogResult.OK) return;
+                        WorkspaceNote opened; string error;
+                        if (!notes.OpenExternalFile(picker.FileName, out opened, out error))
+                        {
+                            browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type = "noteFileError", error = error }));
+                            return;
+                        }
+                        browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(new { type = "noteFileOpened", id = opened.Id, notes = notes.Notes }));
+                    }
+                }
+                finally { if (edgeHost != null) edgeHost.SuppressDeactivate = false; }
+                return;
+            }
             if (command == "noteFontSize") { owner.CommitNoteFontSize(ReadInt(data, "value")); return; }
             if (edgeHost != null)
             {
@@ -344,6 +395,11 @@ namespace DesktopTidy.UI
                 else if (command == "hide") edgeHost.Collapse();
                 else if (command == "notesMotion") edgeHost.ReduceMotion = ReadText(data, "value") == "true" || !SystemInformation.IsMenuAnimationEnabled;
                 else if (command == "notesInteraction") edgeHost.InteractionActive = ReadText(data, "value") == "true";
+                else if (command == "notesModal")
+                {
+                    edgeHost.SolidSurface = ReadText(data, "value") == "true";
+                    edgeHost.SyncOpacity(owner.OpacityPercent);
+                }
                 else if (command == "setTheme") owner.SetThemeOverride(ReadText(data, "value") == "true");
                 return;
             }
@@ -371,6 +427,9 @@ namespace DesktopTidy.UI
             if (command == "setTheme") { owner.SetThemeOverride(ReadText(data, "value") == "true"); return; }
             if (command == "systemTheme") { owner.SetThemeOverride(null); return; }
             if (command == "opacity") { int value; if (int.TryParse(ReadText(data, "value"), out value)) owner.CommitOpacity(value); return; }
+            if (command == "openDataDir") { owner.OpenDataDirectory(); return; }
+            if (command == "changeDataDir") { owner.ChangeDataDirectory(false); return; }
+            if (command == "resetDataDir") { owner.ChangeDataDirectory(true); return; }
             if (command == "native") { Fail("已切换原生工作区；下次打开重新尝试网页界面。"); return; }
             if (command == "move" || command == "resize") { host.BeginWebGesture(command == "resize"); return; }
             if (command == "desktopMenu")

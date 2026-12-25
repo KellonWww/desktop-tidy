@@ -70,8 +70,9 @@ namespace DesktopTidy
         {
             if (workspace == null)
             {
-                workspace = new WorkspaceController(sharedFont, Notify, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DesktopTidy", "Workspace"));
+                workspace = new WorkspaceController(sharedFont, Notify, Path.Combine(Diagnostics.DataDirectory, "Workspace"));
                 workspace.RefreshRequested = Scan;
+                workspace.RestartRequested = delegate { Program.RestartRequested = true; RequestExit(); };
                 workspace.IconReady = delegate { lock (resultLock) { if (!disposed) NativeMethods.PostMessage(messages.Handle, NativeMethods.IconsMessage, IntPtr.Zero, IntPtr.Zero); } };
             }
             return workspace;

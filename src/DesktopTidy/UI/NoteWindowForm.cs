@@ -14,21 +14,23 @@ namespace DesktopTidy.UI
     {
         private readonly WorkspaceController owner;
         private readonly WebWorkspace web;
-        private readonly Label notice = new Label { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter, Text = "正在打开便签…" };
+        private readonly Font bodyFont = new Font("Microsoft YaHei UI", 10.5F);
+        private readonly Label notice = new Label { Dock = DockStyle.Fill, Tag = "muted", TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(30), Text = "正在打开便签…" };
         private bool allowClose, closePending, dockAfterClose;
         internal string NoteId { get; private set; }
         internal event Action CloseCanceled;
         private string BoundsFile { get { return Path.Combine(owner.LayoutDirectory, "NoteWindows", NoteId + ".json"); } }
         internal NoteWindowForm(WorkspaceController owner, string id)
         {
-            this.owner = owner; NoteId = id;
+            this.owner = owner; NoteId = id; Font = bodyFont; notice.Font = bodyFont;
             Text = "便签 · 桌面整理"; Icon = AppBrand.Icon;
             StartPosition = FormStartPosition.Manual; AutoScaleMode = AutoScaleMode.None;
             MinimumSize = new Size(380, 340); Size = new Size(650, 680);
             Rectangle work = Screen.FromPoint(Cursor.Position).WorkingArea;
             Location = new Point(work.Left + (work.Width - Width) / 2, work.Top + (work.Height - Height) / 2);
             ReadBounds(); KeepVisible();
-            Controls.Add(notice); web = new WebWorkspace(owner, this) { Visible = false }; Controls.Add(web);
+            Controls.Add(notice); Theme.Read().Apply(this);
+            web = new WebWorkspace(owner, this) { Visible = false }; Controls.Add(web);
             Shown += delegate { web.PrepareBrowserSurface(); web.Initialize(); };
             owner.Notes.Changed += RefreshTitle;
             SystemEvents.DisplaySettingsChanged += DisplayChanged;
@@ -55,7 +57,7 @@ namespace DesktopTidy.UI
         {
             dockAfterClose = dock;
             if (!dirty) { FinishClose(); return; }
-            DialogResult choice = MessageBox.Show(this, "便签有未保存的修改，是否保存后关闭？\n选择“否”将放弃本次修改。", "关闭便签", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+            DialogResult choice = WorkspaceDialog.Choose(this, "关闭便签", "便签有未保存的修改，是否保存后再关闭？", "保存", "放弃修改", "取消", bodyFont);
             if (choice == DialogResult.Yes) web.NoteWindowEvent("noteWindowSaveAndClose");
             else if (choice == DialogResult.No) web.NoteWindowEvent("noteWindowDiscardAndClose");
             else CancelClose();
@@ -132,7 +134,7 @@ namespace DesktopTidy.UI
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { owner.Notes.Changed -= RefreshTitle; SystemEvents.DisplaySettingsChanged -= DisplayChanged; }
+            if (disposing) { owner.Notes.Changed -= RefreshTitle; SystemEvents.DisplaySettingsChanged -= DisplayChanged; bodyFont.Dispose(); }
             base.Dispose(disposing);
         }
         // Public properties are required by the existing JSON serializer.

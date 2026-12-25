@@ -34,6 +34,8 @@ def main():
         expect(page.locator("#note-editor")).to_have_class("note-reading")
         page.evaluate("getSelection().removeAllRanges()")
         page.locator("#note-inline-body").click()
+        expect(page.locator("#note-editor")).to_have_class("note-reading")
+        page.locator("#note-inline-body").dblclick()
         expect(page.locator("#note-text")).to_be_focused()
         page.locator("#note-text").fill("第一次保存")
         page.keyboard.press("Control+s")
@@ -98,6 +100,8 @@ def main():
         page.locator(".note-body").first.click()
         expect(page.locator("#note-inline-body")).to_be_visible()
         page.locator("#note-inline-title").click()
+        expect(page.locator("#note-editor")).to_have_class("note-reading")
+        page.locator("#note-inline-title").dblclick()
         expect(page.locator("#note-title")).to_be_focused()
         assert page.evaluate("mock.commands.filter(m=>m.command==='notesInteraction').at(-1).value") == "true"
         page.keyboard.press("Escape")

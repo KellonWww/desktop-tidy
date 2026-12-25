@@ -14,7 +14,7 @@ spec.loader.exec_module(module)
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/notes-dpi-fixed"))
+    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/release"))
     parser.add_argument("--screenshots", type=Path)
     args = parser.parse_args()
     url = (args.build_dir.resolve() / "Web/index.html").as_uri()
@@ -79,7 +79,8 @@ def main():
         expect(page.locator("#note-drafts")).not_to_be_visible()
         expect(page.locator(".note-card")).to_have_count(3)
         # A stale draft can be compared, copied, and saved as a new note safely.
-        page.locator(".note-card").filter(has_text="草稿标题").get_by_role("button", name="编辑便签", exact=True).click()
+        page.locator(".note-card").filter(has_text="草稿标题").locator(".note-preview").click()
+        page.locator("#note-start-edit").click()
         page.locator("#note-text").fill("我自己的修改")
         page.evaluate("const n = mock.state.notes.find(n => n.Title === '草稿标题'); n.Text = '另一个窗口的新版'; n.Updated = 'new-revision'; localStorage.setItem('test-notes', JSON.stringify(mock.state.notes)); mock.emit(mock.state)")
         expect(page.locator("#note-conflict")).to_be_visible()
@@ -176,9 +177,11 @@ def main():
         expect(card).to_be_visible()
         preview = card.locator(".note-preview")
         assert card.locator(".note-body").bounding_box()["height"] < 70
-        edit_box = card.get_by_role("button", name="编辑便签", exact=True).bounding_box()
+        preview_box = preview.bounding_box()
         copy_box = card.get_by_role("button", name="复制便签文本", exact=True).bounding_box()
-        assert edit_box["height"] >= 44 and copy_box["y"] >= edit_box["y"] + edit_box["height"] + 10
+        pin_box = card.get_by_role("button", name="置顶便签", exact=True).bounding_box()
+        assert preview_box["height"] >= 36 and copy_box["y"] >= preview_box["y"] + preview_box["height"]
+        assert abs(pin_box["y"] - copy_box["y"]) < 2 and pin_box["x"] > copy_box["x"]
         preview.focus(); preview.press("Enter")
         expect(edge.locator("#note-editor")).to_be_visible()
         expect(edge.locator("#note-inline-body")).to_have_text(long_text)

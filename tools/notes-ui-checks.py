@@ -54,7 +54,7 @@ MOCK = r"""
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--screenshots', type=Path)
-    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/notes-dpi-fixed"))
+    parser.add_argument('--build-dir', type=Path, default=ROOT / os.environ.get('BUILD_DIR', 'build/release'))
     args = parser.parse_args()
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -109,7 +109,8 @@ def main():
         page.locator('[data-note-filter="all"]').click()
         expect(page.locator('.note-card')).to_have_count(2)
         todo = page.locator('.note-card').filter(has_text='整理桌面')
-        todo.get_by_role('button', name='编辑便签', exact=True).click()
+        todo.locator('.note-preview').click()
+        page.locator('#note-start-edit').click()
         page.locator('#note-text').fill('保存失败时也要保留这份草稿。')
         page.evaluate('mock.rejectNext = true')
         page.locator('#note-save').click()

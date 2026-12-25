@@ -449,6 +449,12 @@ namespace DesktopTidy.UI
                 categories.DropDownItems.Add(entry);
             }
             menu.Items.Add(categories);
+            var dataMenu = new ToolStripMenuItem("数据保存位置");
+            dataMenu.DropDownItems.Add("打开当前数据目录", null, delegate { owner.OpenDataDirectory(); });
+            dataMenu.DropDownItems.Add("更改保存目录…", null, delegate { owner.ChangeDataDirectory(false); });
+            var resetData = new ToolStripMenuItem("恢复默认目录", null, delegate { owner.ChangeDataDirectory(true); }) { Enabled = Diagnostics.IsCustomDataDirectory };
+            dataMenu.DropDownItems.Add(resetData);
+            menu.Items.Add(dataMenu);
             menu.Items.Add(new ToolStripMenuItem("手动归属优先；重命名不改变类型规则") { Enabled = false });
             menu.Items.Add(new ToolStripMenuItem("只整理显示，不搬动原文件") { Enabled = false });
             return menu;

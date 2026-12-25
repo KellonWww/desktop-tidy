@@ -17,12 +17,12 @@ namespace DesktopTidy.Core
     {
         private readonly string directory;
         private static readonly string[] Names = { "notes.json", "drafts-workspace.json", "drafts-edge.json", "Workspace/layout.json" };
-        // Only GUID-scoped note mirrors are permitted beyond the original version-one manifest.
+        // Only GUID-scoped note mirrors ("drafts-note-" + 32-char GUID + ".json" = 49 chars) are permitted beyond the version-one manifest.
         private static bool IsNoteDraft(string name)
         {
             Guid id;
-            return name.Length == 48 && name.StartsWith("drafts-note-", StringComparison.Ordinal) &&
-                name.EndsWith(".json", StringComparison.Ordinal) && Guid.TryParseExact(name.Substring(11, 32), "N", out id);
+            return name.Length == 49 && name.StartsWith("drafts-note-", StringComparison.Ordinal) &&
+                name.EndsWith(".json", StringComparison.Ordinal) && Guid.TryParseExact(name.Substring(12, 32), "N", out id);
         }
         private IEnumerable<string> NoteDraftNames()
         {
@@ -98,6 +98,7 @@ namespace DesktopTidy.Core
                 if (value == null && IsNoteDraft(name)) { AtomicFile.Write(target, "{}"); continue; }
                 if (value == null) { if (File.Exists(target)) File.Delete(target); }
                 else AtomicFile.Write(target, value);
+                if (name == "notes.json") NotesStore.SyncManagedFilesFromRestore(directory, value);
             }
         }
         // The journal is flushed before touching live data. Startup rolls back interrupted restores.

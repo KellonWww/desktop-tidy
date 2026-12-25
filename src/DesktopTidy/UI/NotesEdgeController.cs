@@ -28,6 +28,7 @@ namespace DesktopTidy.UI
         private NotesEdgeForm panel;
         private string monitor;
         private Rectangle workingArea;
+        private MouseButtons lastButtons;
         private bool disposed;
         internal bool Enabled { get { return owner.EdgeNotesEnabled; } }
         internal NotesEdgeController(WorkspaceController owner, Action<string> notify)
@@ -39,7 +40,7 @@ namespace DesktopTidy.UI
             owner.EdgeNotesEnabled = ReadEnabled(); owner.ToggleEdgeNotes = Toggle;
             ReadOptions(); trigger.HoverDelay = owner.EdgeNotesDelay;
             owner.EdgeNotesDockStatus = DockStatus(DockScreen());
-            owner.ConfigureEdgeNotes = Configure; owner.PauseEdgeNotes = Pause;
+            owner.ConfigureEdgeNotes = Configure; owner.PauseEdgeNotes = Pause; owner.ThemeChanged = RefreshTheme;
             watch.Tick += Tick;
             if (Enabled) watch.Start();
         }
@@ -144,6 +145,9 @@ namespace DesktopTidy.UI
         private void Tick(object sender, EventArgs e)
         {
             if (disposed) return;
+            MouseButtons currentButtons = Control.MouseButtons & (MouseButtons.Left | MouseButtons.Right);
+            MouseButtons previousButtons = lastButtons;
+            lastButtons = currentButtons;
             if (panel != null) panel.SyncOpacity(owner.OpacityPercent);
             Point pointer = Cursor.Position;
             if (panel != null && panel.Dragging) { if (dockHandle != null) dockHandle.Hide(); return; }
@@ -154,6 +158,9 @@ namespace DesktopTidy.UI
                 Screen screen = null;
                 foreach (var candidate in Screen.AllScreens) if (candidate.DeviceName == monitor) { screen = candidate; break; }
                 if (screen == null || screen.WorkingArea != workingArea) { panel.Collapse(); return; }
+                // Even if hover-revealed without focus, clicking outside the drawer must dismiss it.
+                if (currentButtons != MouseButtons.None && previousButtons == MouseButtons.None && !panel.Bounds.Contains(pointer) && !panel.SuppressDeactivate)
+                { panel.Collapse(); return; }
                 Rectangle safe = panel.Bounds; safe.Inflate(20, 20);
                 if (trigger.ShouldHide(safe.Contains(pointer), panel.InteractionActive || Control.MouseButtons != MouseButtons.None, clock.ElapsedMilliseconds)) panel.Collapse();
                 return;
@@ -189,7 +196,8 @@ namespace DesktopTidy.UI
             double opacity = owner.OpacityPercent / 100.0;
             if (dockHandle.Opacity != opacity) dockHandle.Opacity = opacity;
             Rectangle bounds = NotesEdgeGeometry.HandleBounds(screen.WorkingArea, dockSide, Scale(), dockPosition);
-            string signature = bounds + ":" + dockSide + ":" + screen.DeviceName + ":" + owner.EdgeNotesPaused + ":" + dockPosition;
+            Theme theme = Theme.Read();
+            string signature = bounds + ":" + dockSide + ":" + screen.DeviceName + ":" + owner.EdgeNotesPaused + ":" + dockPosition + ":" + theme.Dark + ":" + theme.HighContrast;
             if (handleSignature != signature || !dockHandle.Visible)
             {
                 dockHandle.Place(bounds, dockSide, screen.DeviceName, owner.EdgeNotesPaused); handleSignature = signature;
@@ -259,6 +267,7 @@ namespace DesktopTidy.UI
             float scale = Scale();
             owner.EdgeNotesDockStatus = DockStatus(screen);
             if (dockHandle != null) dockHandle.Hide();
+            lastButtons = Control.MouseButtons & (MouseButtons.Left | MouseButtons.Right);
             trigger.ShouldHide(true, false, clock.ElapsedMilliseconds);
             panel.Reveal(NotesEdgeGeometry.PanelBounds(workingArea, edge, scale), edge, activate);
             watch.Start();
@@ -285,7 +294,7 @@ namespace DesktopTidy.UI
         {
             if (disposed) return;
             disposed = true; watch.Stop(); watch.Dispose(); clock.Stop();
-            owner.ShowEdgeNotes = null; owner.ToggleEdgeNotes = null; owner.ConfigureEdgeNotes = null; owner.PauseEdgeNotes = null;
+            owner.ShowEdgeNotes = null; owner.ToggleEdgeNotes = null; owner.ConfigureEdgeNotes = null; owner.PauseEdgeNotes = null; owner.ThemeChanged = null;
             if (panel != null) { panel.Dispose(); panel = null; }
             if (dockHandle != null) { dockHandle.Dispose(); dockHandle = null; }
         }

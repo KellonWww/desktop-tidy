@@ -16,7 +16,7 @@ spec.loader.exec_module(module)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path)
-    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/notes-dpi-fixed"))
+    parser.add_argument("--build-dir", type=Path, default=ROOT / os.environ.get("BUILD_DIR", "build/release"))
     args = parser.parse_args()
     with sync_playwright() as p:
         browser = p.chromium.launch()
@@ -60,7 +60,8 @@ def main():
         expect(page.locator(".note-card")).to_have_count(1)
         page.get_by_role("button", name="复制便签文本", exact=True).click()
         expect(page.locator("#notes-status")).to_have_text("已复制到剪贴板")
-        page.get_by_role("button", name="编辑便签", exact=True).click()
+        page.locator(".note-preview").first.click()
+        page.locator("#note-start-edit").click()
         page.locator("#note-text").fill("另一窗口更新时，这份草稿不能丢。")
         page.evaluate("mock.state.notes[0].Text = '来自另一个窗口'; mock.state.notes[0].Updated = 'new-revision'; mock.emit(mock.state)")
         expect(page.locator("#note-text")).to_have_value("另一窗口更新时，这份草稿不能丢。")

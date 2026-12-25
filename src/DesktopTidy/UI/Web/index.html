@@ -23,7 +23,8 @@
           title="按住拖动工作区"
           aria-label="拖动工作区"
         >
-          Tidy<span>.</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9h14M5 15h14" /></svg>
+          <span>桌面整理</span>
         </button>
 
         <label class="search-box"
@@ -89,12 +90,12 @@
           <section id="notes-view" hidden aria-labelledby="notes-heading">
             <div class="overview notes-overview">
               <div><h1 id="notes-heading">便签</h1><p id="notes-summary"></p></div>
-              <div class="notes-heading-actions"><details id="notes-edge-settings"><summary title="便签停靠设置" aria-label="便签停靠设置"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 4v16"/></svg><span>停靠</span></summary><div class="edge-settings-panel"><div class="edge-setting-heading"><strong>边缘停靠</strong><button id="edge-notes-toggle" aria-pressed="true" title="开启或关闭边缘把手">已开启</button></div><p id="edge-dock-location" title="拖动便签顶部可切换停靠边缘">左侧</p><div class="edge-settings-fields"><label>悬停延迟<select id="edge-delay"><option value="300">0.3 秒</option><option value="600" selected>0.6 秒</option><option value="1000">1 秒</option></select></label><label>显示屏<select id="edge-screen"><option value="all">全部屏幕</option><option value="primary">仅主屏幕</option></select></label></div><button id="edge-pause" aria-pressed="false" title="暂停仅对本次运行生效，仍可点击把手打开">暂停悬停呼出</button></div></details><button class="primary" id="new-note">＋ 新建</button></div>
+              <div class="notes-heading-actions"><details id="notes-edge-settings"><summary title="便签停靠设置" aria-label="便签停靠设置"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 4v16"/></svg><span>停靠</span></summary><div class="edge-settings-panel"><div class="edge-setting-heading"><strong>边缘停靠</strong><button id="edge-notes-toggle" aria-pressed="true" title="开启或关闭边缘把手">已开启</button></div><p id="edge-dock-location" title="拖动便签顶部可切换停靠边缘">左侧</p><div class="edge-settings-fields"><label>悬停延迟<select id="edge-delay"><option value="300">0.3 秒</option><option value="600" selected>0.6 秒</option><option value="1000">1 秒</option></select></label><label>显示屏<select id="edge-screen"><option value="all">全部屏幕</option><option value="primary">仅主屏幕</option></select></label></div><button id="edge-pause" aria-pressed="false" title="暂停仅对本次运行生效，仍可点击把手打开">暂停悬停呼出</button></div></details><button type="button" id="open-note-file" class="notes-secondary-btn" title="打开本地 .txt 或其他文本文件作为便签">打开文件</button><button class="primary" id="new-note">＋ 新建</button></div>
             </div>
             <form id="quick-note-form" class="quick-note-form" aria-label="快速记录">
               <label class="sr-only" for="quick-note">快速记录</label>
-              <textarea id="quick-note" rows="2" maxlength="2000" placeholder="记点什么…" title="Enter 保存，Shift+Enter 换行"></textarea>
-              <div class="quick-note-actions"><label><input id="quick-todo" type="checkbox" checked />待办</label><button type="submit" id="quick-save" class="primary">记下来</button></div>
+              <textarea id="quick-note" rows="2" maxlength="50000" placeholder="记点什么…" title="Enter 保存，Shift+Enter 换行"></textarea>
+              <div class="quick-note-actions"><label><input id="quick-todo" type="checkbox" checked />待办</label><div class="quick-note-buttons"><button type="button" id="quick-expand" title="转到完整编辑器以添加标题或调整排版">展开编辑</button><button type="submit" id="quick-save" class="primary">记下来</button></div></div>
               <p id="quick-draft-status" role="status"></p>
             </form>
             <div class="notes-toolbar">
@@ -109,24 +110,21 @@
             <div id="notes-grid"></div>
             <div id="notes-empty" class="notes-empty"><h2>还没有便签</h2><button id="notes-empty-create">＋ 新建便签</button></div>
           </section>
-          <section class="overview">
-            <div>
-
+          <div class="desktop-bar">
+            <div class="desktop-title">
               <h1 id="heading">桌面</h1>
               <p id="summary" role="status" hidden></p>
             </div>
-            <button class="primary" data-command="refresh" id="refresh">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path d="M20 10a8 8 0 1 0-1 8M20 3v7h-7" /></svg
-              ><span>刷新</span>
-            </button>
-          </section>
-          <div class="toolbar">
             <div class="tools">
               <button data-command="sort" id="sort">数量 ↓</button
               ><button data-command="collapseAll" id="collapse">全部折叠</button
               ><button data-command="sortItems" title="各分类内按名称排序">
                 名称排序
+              </button
+              ><button data-command="refresh" id="refresh" title="重新扫描桌面图标">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M20 10a8 8 0 1 0-1 8M20 3v7h-7" /></svg
+                ><span>刷新</span>
               </button>
             </div>
           </div>
@@ -171,6 +169,14 @@
         >不透明度 <output id="opacity-value">100%</output></label
       ><input id="opacity" type="range" min="25" max="100" step="1" />
       <details class="settings-advanced"><summary>更多设置</summary><div class="settings-actions">
+        <div class="settings-data-dir">
+          <div class="settings-data-heading"><span>数据保存位置</span><button type="button" id="open-data-dir" title="在文件资源管理器中打开">打开目录</button></div>
+          <p id="data-dir-path" title=""></p>
+          <div class="settings-data-actions">
+            <button type="button" data-command="changeDataDir" id="change-data-dir">更改目录…</button>
+            <button type="button" data-command="resetDataDir" id="reset-data-dir">恢复默认</button>
+          </div>
+        </div>
         <button data-command="desktop" id="desktop">切换原生桌面图标</button
         ><button data-command="resetClassification">重新自动分类…</button
         ><button data-command="native">切回原生界面</button>
@@ -185,16 +191,16 @@
     </dialog>
     <dialog id="note-editor" aria-labelledby="note-editor-title">
       <form id="note-form">
-        <div class="dialog-header"><h2 id="note-editor-title">新建便签</h2><div class="note-header-actions"><button type="button" id="note-detach" title="在桌面上打开独立窗口">独立窗口</button><button type="button" id="note-window-topmost" aria-pressed="false" hidden>窗口置顶</button><button type="button" id="note-window-dock" hidden>收起到边缘</button><button type="button" id="note-close" aria-label="关闭便签">×</button></div></div>
-        <section id="note-inline-preview" aria-label="便签全文，点击内容编辑" hidden><h3 id="note-inline-title" tabindex="0" title="点击编辑标题"></h3><div id="note-inline-body" tabindex="0" role="region" aria-label="便签内容，点击编辑"></div></section>
+        <div class="dialog-header"><h2 id="note-editor-title">新建便签</h2><div class="note-header-actions"><button type="button" id="note-reveal-file" title="在文件夹中定位这个文本文件" hidden>定位文件</button><button type="button" id="note-dialog-copy" title="复制便签内容（正文为空时复制标题）">复制</button><button type="button" id="note-detach" title="在桌面上打开独立窗口">独立窗口</button><button type="button" id="note-window-topmost" aria-pressed="false" hidden>窗口置顶</button><button type="button" id="note-window-dock" hidden>收起到边缘</button><button type="button" id="note-close" aria-label="关闭便签">×</button></div></div>
+        <section id="note-inline-preview" aria-label="便签全文，双击内容编辑" hidden><h3 id="note-inline-title" tabindex="0" title="双击编辑标题"></h3><div id="note-inline-body" tabindex="0" role="region" aria-label="便签内容，双击编辑" title="双击编辑内容"></div></section>
         <div class="note-edit-fields">
           <label class="note-label" for="note-title">标题 <span>选填</span></label><input id="note-title" maxlength="80" placeholder="标题" />
-          <div class="note-content-heading"><label class="note-label" for="note-text">内容 <span id="note-length">0 / 2000</span></label><label class="note-font-control" for="note-editor-font-size"><span>字号</span><select id="note-editor-font-size" class="note-font-size" aria-label="编辑字号"></select></label></div><div class="note-editor-surface"><pre id="note-highlight" aria-hidden="true"></pre><textarea id="note-text" maxlength="2000" rows="7" placeholder="写点什么…" spellcheck="false"></textarea></div>
+          <label class="note-label" for="note-text">内容 <span id="note-length">0 / 50000</span></label><div class="note-editor-surface"><pre id="note-highlight" aria-hidden="true"></pre><textarea id="note-text" maxlength="50000" rows="7" placeholder="写点什么…" spellcheck="false"></textarea></div>
           <label class="note-todo-option"><input type="checkbox" id="note-todo" />设为待办</label>
         </div>
         <p id="note-draft-status" role="status"></p>
         <section id="note-conflict" class="note-conflict" hidden aria-label="便签版本冲突"><p>另一处的修改不会覆盖你的草稿。</p><details><summary>查看已保存的新版</summary><p id="note-latest"></p></details><div><button type="button" id="note-copy-draft">复制我的草稿</button><button type="button" id="note-save-copy">另存为新便签</button></div></section>
-        <p id="note-error" role="alert"></p><div class="note-form-actions"><span id="note-read-hint">点击标题或正文即可编辑</span><label id="note-inline-font-control" class="note-font-control" for="note-inline-font-size"><span>字号</span><select id="note-inline-font-size" class="note-font-size" aria-label="阅读字号"></select></label><button type="button" id="note-start-edit" class="primary">编辑</button><button type="button" id="note-discard">放弃草稿</button><button type="button" id="note-cancel" title="关闭后保留未保存草稿">关闭</button><button type="submit" class="primary" id="note-save" title="Ctrl+S 保存并继续编辑；Ctrl+Enter 同样可用">保存</button></div>
+        <p id="note-error" role="alert"></p><div class="note-form-actions"><label id="note-inline-font-control" class="note-font-control" for="note-inline-font-size"><span>字号</span><select id="note-inline-font-size" class="note-font-size" aria-label="阅读字号"></select></label><label id="note-editor-font-control" class="note-font-control" for="note-editor-font-size"><span>字号</span><select id="note-editor-font-size" class="note-font-size" aria-label="编辑字号"></select></label><span id="note-read-hint">双击标题或正文即可编辑</span><button type="button" id="note-discard">放弃草稿</button><button type="button" id="note-start-edit" class="primary">编辑</button><button type="button" id="note-cancel" title="关闭后保留未保存草稿">关闭</button><button type="submit" class="primary" id="note-save" title="Ctrl+S 保存并继续编辑；Ctrl+Enter 同样可用">保存</button></div>
       </form>
     </dialog>
     <dialog id="note-delete-dialog" aria-labelledby="note-delete-title"><div class="dialog-header"><h2 id="note-delete-title">删除这条便签？</h2></div><p class="dialog-caption">删除后无法撤销，请确认不再需要。</p><div class="note-form-actions"><button id="note-delete-cancel">保留便签</button><button id="note-delete-confirm" class="primary">确认删除</button></div></dialog>
